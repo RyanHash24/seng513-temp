@@ -1,0 +1,15 @@
+# Node.js dependencies
+node_modules/
+
+# Compiled TypeScript files
+dist/
+
+# Environment variables and secrets
+.env
+.env.*
+
+# Allow example configuration files
+!.env.example
+
+# Debug logs
+npm-debug.log*
