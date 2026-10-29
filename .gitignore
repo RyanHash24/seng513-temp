@@ -1,15 +1,16 @@
-# Node.js dependencies
+# Dependencies
 node_modules/
 
-# Compiled TypeScript files
+# Compiled TypeScript
 dist/
 
 # Environment variables and secrets
 .env
 .env.*
-
-# Allow example configuration files
 !.env.example
 
-# Debug logs
-npm-debug.log*
+# Logs
+*.log
+
+# macOS files
+.DS_Store
