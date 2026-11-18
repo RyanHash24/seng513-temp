@@ -116,6 +116,25 @@ Expected result:
 {"database":"connected"}
 ```
 
+### Generate an S3 download URL
+
+The backend uses the AWS SDK default credential chain. Configure credentials
+through your AWS environment or role, and set `S3_REGION`, `S3_BUCKET`, and
+`S3_KEY` in `.env`.
+
+Generate a URL that remains valid for five minutes:
+
+```bash
+curl "http://localhost:3001/s3/presigned-download"
+```
+
+You can identify a different object per request with `bucket` and `key` query
+parameters:
+
+```bash
+curl "http://localhost:3001/s3/presigned-download?bucket=your-bucket&key=path/file.pdf"
+```
+
 Optional database readiness check:
 
 ```bash
