@@ -2,6 +2,8 @@ const { Pool } = require('pg');
 const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 
+const { demoFileHandler } = require('./demoFiles');
+
 const pool = new Pool();
 const express = require('express');
 const app = express();
@@ -26,6 +28,36 @@ async function generatePresignedDownloadUrl(bucket, key) {
     { expiresIn: DOWNLOAD_URL_EXPIRATION_SECONDS },
   );
 }
+
+const allowedOrigin =
+  process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
+
+app.use('/api/demo-files', (req, res, next) => {
+  const origin = req.headers.origin;
+
+  if (origin && origin === allowedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+
+  if (req.method === 'OPTIONS') {
+    if (origin !== allowedOrigin) {
+      return res.sendStatus(403);
+    }
+
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    return res.sendStatus(204);
+  }
+
+  if (origin && origin !== allowedOrigin) {
+    return res.sendStatus(403);
+  }
+
+  next();
+});
+
+app.get('/api/demo-files/:name', demoFileHandler);
 
 app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
