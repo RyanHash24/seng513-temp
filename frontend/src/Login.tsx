@@ -4,9 +4,10 @@ import logo from './assets/auth/finclear-logo.png';
 import google from './assets/auth/google.svg';
 import './Login.css';
 
-export default function Login({ onSubmit, initialError = '' }: {
+export default function Login({ onSubmit, initialError = '', onCreateAccount }: {
   onSubmit: (credentials: { email: string; password: string }) => Promise<void>;
   initialError?: string;
+  onCreateAccount?: () => void;
 }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -52,7 +53,7 @@ export default function Login({ onSubmit, initialError = '' }: {
           </div>
           <div className="login-actions">
             <button className="login-submit" type="submit" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
-            <div className="login-signup">New to FinClear? <button className="login-link" type="button" onClick={() => setNotice('Account creation is not available yet. Please log in with an existing account.')}>Create an account</button></div>
+            <div className="login-signup">New to FinClear? <button className="login-link" type="button" onClick={() => onCreateAccount ? onCreateAccount() : setNotice('Account creation is not available yet. Please log in with an existing account.')}>Create an account</button></div>
             <button className="login-google" type="button" onClick={() => setNotice('Google sign-in is not available yet. Please use your email and password.')}>
               <span className="login-google-icon"><img src={google} alt="" /></span>Continue with Google
             </button>
