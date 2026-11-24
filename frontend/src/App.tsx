@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { CSSProperties } from "react";
 import Transactions from "./Transactions";
 import Dashboard from "./Dashboard";
+import Login from "./Login";
 
 type Page =
   | "dashboard"
@@ -13,6 +14,12 @@ type Page =
 
 function App() {
   const [page, setPage] = useState<Page>("dashboard");
+
+  if (new URLSearchParams(window.location.search).get('screen') === 'login') {
+    return <Login onSubmit={async () => {
+      throw new Error('Login is unavailable in this UI preview.');
+    }} />;
+  }
 
   return (
     <div style={{ display: "flex", minHeight: "100vh" }}>
@@ -71,6 +78,9 @@ function App() {
             Settings
           </button>
         </nav>
+        <a href="?screen=login" style={{ color: '#57D995', display: 'inline-block', marginTop: 32 }}>
+          Preview login screen
+        </a>
       </aside>
 
       <main
