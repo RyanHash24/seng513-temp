@@ -1,4 +1,3 @@
-
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import Transactions from "./Transactions";
@@ -6,16 +5,46 @@ import Dashboard from "./Dashboard";
 import SavingsGoals from "./SavingsGoals";
 import Budgets from "./Budgets";
 import Settings from "./Settings";
+import Login from "./Login";
+import Signup from "./Signup";
+import ConnectBank from "./ConnectBank";
 
-type Page =
-  | "dashboard"
-  | "transactions"
-  | "budgets"
-  | "savings"
-  | "settings";
+type Page = "dashboard" | "transactions" | "budgets" | "savings" | "settings";
 
 function App() {
   const [page, setPage] = useState<Page>("dashboard");
+  const [preview, setPreview] = useState(() =>
+    new URLSearchParams(window.location.search).get("screen"),
+  );
+
+  if (preview === "signup") {
+    return (
+      <Signup
+        onBack={() => setPreview("login")}
+        onSubmit={async () => setPreview("connect-bank")}
+      />
+    );
+  }
+
+  if (preview === "connect-bank") {
+    return (
+      <ConnectBank
+        onBack={() => setPreview("signup")}
+        onContinue={() => setPreview(null)}
+      />
+    );
+  }
+
+  if (preview === "login") {
+    return (
+      <Login
+        onSubmit={async () => {
+          throw new Error("Login is unavailable in this UI preview.");
+        }}
+        onCreateAccount={() => setPreview("signup")}
+      />
+    );
+  }
 
   return (
     <div
@@ -38,14 +67,7 @@ function App() {
           minHeight: "100vh",
         }}
       >
-        <h1
-          style={{
-            color: "#57D995",
-            marginBottom: "36px",
-          }}
-        >
-          FinClear
-        </h1>
+        <h1 style={{ color: "#57D995", marginBottom: "36px" }}>FinClear</h1>
 
         <nav style={{ display: "grid", gap: "12px" }}>
           <button
@@ -83,6 +105,19 @@ function App() {
             Settings
           </button>
         </nav>
+
+        <a
+          href="?screen=login"
+          style={{ color: "#57D995", display: "inline-block", marginTop: 32 }}
+        >
+          Preview login screen
+        </a>
+        <a
+          href="?screen=signup"
+          style={{ color: "#57D995", display: "inline-block", marginTop: 12 }}
+        >
+          Preview signup screens
+        </a>
       </aside>
 
       <main
@@ -94,13 +129,9 @@ function App() {
         }}
       >
         {page === "dashboard" && <Dashboard />}
-
         {page === "transactions" && <Transactions />}
-
         {page === "budgets" && <Budgets />}
-
         {page === "savings" && <SavingsGoals />}
-
         {page === "settings" && <Settings />}
       </main>
     </div>
