@@ -1,14 +1,32 @@
 import { useState, type FormEvent } from "react";
+import { accounts } from "./accountData";
 import "./Budgets.css";
 
-type Category = { id: number; name: string; allocation: number };
-type Plan = { start: string; budget: number; categories: Category[] };
+type Category = {
+  id: number;
+  name: string;
+  allocation: number;
+  subcategory?: string;
+};
+
+const categoryOptions = [
+  { name: "Groceries", subcategories: ["Supermarkets", "Specialty stores"] },
+  { name: "Entertainment", subcategories: ["Movies", "Events", "Games"] },
+  { name: "Transportation", subcategories: ["Fuel", "Public transit", "Parking"] },
+  { name: "Shopping", subcategories: ["Clothing", "Electronics", "Home goods"] },
+  { name: "Home & bills", subcategories: ["Rent", "Utilities", "Internet"] },
+  { name: "Food & drink", subcategories: ["Restaurants", "Takeout", "Coffee"] },
+  { name: "Subscriptions", subcategories: ["Streaming", "Software"] },
+  { name: "Other", subcategories: [] },
+];
+type Plan = { start: string; budget: number; categories: Category[]; accountIds?: string[] };
 type DraftCategory = Omit<Category, "allocation"> & { allocation: string };
 type Editor = {
   mode: "create" | "edit" | "replace";
   start: string;
   budget: string;
   categories: DraftCategory[];
+  accountIds: string[];
 };
 
 const DEMO_DATE = "2026-11-25";
@@ -16,11 +34,16 @@ const STORAGE_KEY = "finclear-monthly-budget-plan-v2";
 const REPORT_URL = "http://localhost:7070/api/reports/monthly";
 const DAY_MS = 86_400_000;
 
+const budgetAccounts = accounts.filter(({ status }) => status !== "Sample data");
+const connectedIds = budgetAccounts
+  .filter(({ status }) => status === "Connected")
+  .map(({ id }) => id);
+
 const sampleSpending = [
-  { name: "Groceries", amount: 32000, date: "2026-11-21", color: "#319360" },
-  { name: "Entertainment", amount: 15000, date: "2026-11-22", color: "#4779c6" },
-  { name: "Transportation", amount: 9000, date: "2026-11-23", color: "#b77724" },
-  { name: "Shopping", amount: 23000, date: "2026-11-24", color: "#8059ba" },
+  { accountId: "chequing", name: "Groceries", amount: 32000, date: "2026-11-21", color: "#319360" },
+  { accountId: "rewards", name: "Entertainment", amount: 15000, date: "2026-11-22", color: "#4779c6" },
+  { accountId: "operating", name: "Transportation", amount: 9000, date: "2026-11-23", color: "#b77724" },
+  { accountId: "rewards", name: "Shopping", amount: 23000, date: "2026-11-24", color: "#8059ba" },
 ];
 
 const samplePlan: Plan = {
@@ -100,10 +123,13 @@ function getCycle(start: string) {
   };
 }
 
-function getSpending(cycle: ReturnType<typeof getCycle> | null) {
+function getSpending(cycle: ReturnType<typeof getCycle> | null, accountIds: string[]) {
   if (!cycle || cycle.scheduled) return [];
 
-  return sampleSpending.filter(({ date }) => {
+  const included = new Set(accountIds.filter((id) => connectedIds.includes(id)));
+
+  return sampleSpending.filter(({ date, accountId }) => {
+    if (!included.has(accountId)) return false;
     const posted = parseDate(date);
     return date <= DEMO_DATE && posted >= cycle.firstDay && posted < cycle.nextStart;
   });
@@ -233,6 +259,31 @@ const styles = `
     font: inherit;
   }
 
+  .budget-plan-accounts { min-inline-size: 0; margin: 0 0 24px; }
+  .budget-plan-accounts legend { padding: 0 6px; font-weight: 600; }
+  .budget-plan-accounts label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+  }
+  .budget-plan-accounts input { accent-color: var(--budget-green); }
+  .budget-plan-accounts input:disabled + span { color: var(--budget-muted); }
+
+  .budget-plan-picker { display: grid; gap: 12px; }
+  .budget-plan-picker label { display: grid; gap: 6px; font-size: 14px; }
+  .budget-plan-picker select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--budget-border);
+    border-radius: 8px;
+    background: var(--budget-background);
+    color: var(--budget-text);
+    font: inherit;
+  }
+
   .budget-plan-table-wrap { overflow-x: auto; }
 
   .budget-plan-table {
@@ -314,13 +365,18 @@ function Budgets() {
   const [plan, setPlan] = useState(loadPlan);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [categoryName, setCategoryName] = useState("");
+  const [subcategory, setSubcategory] = useState("");
+  const subcategoryOptions =
+    categoryOptions.find(({ name }) => name === categoryName)?.subcategories ?? [];
   const [categoryAllocation, setCategoryAllocation] = useState("");
   const [planError, setPlanError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
 
   const cycle = plan ? getCycle(plan.start) : null;
-  const entries = getSpending(cycle);
+  const selectedIds = plan?.accountIds ?? connectedIds;
+  const hasUnavailableAccount = selectedIds.some((id) => !connectedIds.includes(id));
+  const entries = getSpending(cycle, selectedIds);
   const spent = entries.reduce((sum, entry) => sum + entry.amount, 0);
 
   function openEditor(mode: Editor["mode"]) {
@@ -329,6 +385,7 @@ function Budgets() {
     setEditor({
       mode,
       start: existing?.start ?? DEMO_DATE,
+      accountIds: existing?.accountIds ?? connectedIds,
       budget: existing ? String(existing.budget / 100) : "",
       categories: existing?.categories.map((category) => ({
         ...category,
@@ -337,6 +394,7 @@ function Budgets() {
     });
 
     setCategoryName("");
+    setSubcategory("");
     setCategoryAllocation("");
     setPlanError("");
   }
@@ -361,9 +419,10 @@ function Budgets() {
     const id = editor.categories.reduce((max, item) => Math.max(max, item.id), 0) + 1;
     setEditor({
       ...editor,
-      categories: [...editor.categories, { id, name, allocation: categoryAllocation }],
+      categories: [...editor.categories, { id, name, allocation: categoryAllocation, subcategory: subcategory || undefined }],
     });
     setCategoryName("");
+    setSubcategory("");
     setCategoryAllocation("");
     setPlanError("");
   }
@@ -390,7 +449,13 @@ function Budgets() {
       return;
     }
 
-    const nextPlan = { start: editor.start, budget, categories };
+    const accountIds = editor.accountIds.filter((id) => connectedIds.includes(id));
+    if (accountIds.length === 0) {
+      setPlanError("Select at least one connected account.");
+      return;
+    }
+
+    const nextPlan: Plan = { start: editor.start, budget, categories, accountIds };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(nextPlan));
       setPlan(nextPlan);
@@ -458,7 +523,8 @@ function Budgets() {
       return sum + (Number.isSafeInteger(amount) && amount >= 0 ? amount : 0);
     }, 0);
     const left = budget - allocated;
-    const draftEntries = editor.start ? getSpending(getCycle(editor.start)) : [];
+    const hasConnectedSelection = editor.accountIds.some((id) => connectedIds.includes(id));
+    const draftEntries = editor.start ? getSpending(getCycle(editor.start), editor.accountIds) : [];
     const title =
       editor.mode === "edit" ? "Edit your monthly plan" :
       editor.mode === "replace" ? "Create a replacement plan" :
@@ -515,6 +581,46 @@ function Budgets() {
                 </label>
               </section>
 
+              <fieldset className="budget-panel budget-plan-accounts">
+                <legend>Included accounts</legend>
+                {budgetAccounts.map(({ id, name, lastFour, status }) => {
+                  const connected = status === "Connected";
+
+                  return (
+                    <label key={id}>
+                      <input
+                        type="checkbox"
+                        checked={connected && editor.accountIds.includes(id)}
+                        disabled={!connected}
+                        onChange={(event) => {
+                          const checked = event.currentTarget.checked;
+                          setEditor((current) => {
+                            if (!current) return current;
+                            const accountIds = current.accountIds.filter((item) => item !== id);
+                            return {
+                              ...current,
+                              accountIds: checked ? [...accountIds, id] : accountIds,
+                            };
+                          });
+                          setPlanError("");
+                        }}
+                      />
+                      <span>
+                        {name}{lastFour && ` · •${lastFour}`}
+                        {!connected && " · Reconnection needed"}
+                      </span>
+                    </label>
+                  );
+                })}
+                {!hasConnectedSelection && (
+                  <p className="budget-plan-note">
+                    {connectedIds.length
+                      ? "Select at least one connected account to save."
+                      : "Connect an account from Accounts before saving this plan."}
+                  </p>
+                )}
+              </fieldset>
+
               <section className="budget-panel budget-plan-table-wrap">
                 <h3>Categories</h3>
                 {editor.categories.length === 0 ? (
@@ -537,7 +643,10 @@ function Budgets() {
 
                         return (
                           <tr key={item.id}>
-                            <th scope="row">{item.name}</th>
+                            <th scope="row">
+                              {item.name}
+                              {item.subcategory && <p className="budget-plan-note">{item.subcategory}</p>}
+                            </th>
                             <td>
                               <input
                                 type="number"
@@ -587,13 +696,40 @@ function Budgets() {
             <section className="budget-panel">
               <h3>Add a category</h3>
               <form className="budget-form" onSubmit={addCategory}>
-                <input
-                  aria-label="Category name"
-                  placeholder="Category name"
-                  required
-                  value={categoryName}
-                  onChange={(event) => setCategoryName(event.target.value)}
-                />
+                <div className="budget-plan-picker">
+                  <label>
+                    Choose category
+                    <input
+                      list="budget-category-options"
+                      placeholder="Select or enter a category"
+                      required
+                      value={categoryName}
+                      onChange={(event) => {
+                        setCategoryName(event.target.value);
+                        setSubcategory("");
+                        setPlanError("");
+                      }}
+                    />
+                    <datalist id="budget-category-options">
+                      {categoryOptions.map(({ name }) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                  </label>
+                  <label>
+                    Choose subcategory (optional)
+                    <select
+                      value={subcategory}
+                      disabled={subcategoryOptions.length === 0}
+                      onChange={(event) => setSubcategory(event.target.value)}
+                    >
+                      <option value="">No subcategory</option>
+                      {subcategoryOptions.map((name) => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <input
                   type="number"
                   min="0"
@@ -630,7 +766,7 @@ function Budgets() {
               type="submit"
               form="budget-plan-form"
               className="budget-report-button"
-              disabled={budget <= 0 || left < 0 || !editor.start}
+              disabled={budget <= 0 || left < 0 || !editor.start || !hasConnectedSelection}
             >
               {editor.mode === "edit" ? "Save changes" : "Save plan"}
             </button>
@@ -660,6 +796,12 @@ function Budgets() {
           <section className="budget-panel budget-plan-summary">
             <h3>{cycle.scheduled ? "Plan scheduled" : "Spending this cycle"}</h3>
             <p className="budget-plan-note">{cycle.label}</p>
+            {hasUnavailableAccount && (
+              <p className="budget-plan-error" role="status">
+                An included account is unavailable. Its spending is excluded.
+                Open Edit plan to review your selection.
+              </p>
+            )}
             <strong className="budget-plan-amount">{money(spent)} spent</strong>
             <p className="budget-plan-note">of {money(plan.budget)} spending budget</p>
             <PercentBar spent={spent} limit={plan.budget} />
@@ -675,7 +817,7 @@ function Budgets() {
               {plan.categories.length === 0 && (
                 <p className="budget-plan-note">No categories assigned. Open Edit plan to add one.</p>
               )}
-              {plan.categories.map(({ id, name, allocation }) => {
+              {plan.categories.map(({ id, name, allocation, subcategory }) => {
                 const actual = entries.find(
                   (entry) => categoryKey(entry.name) === categoryKey(name),
                 )?.amount ?? 0;
@@ -688,6 +830,7 @@ function Budgets() {
                         <span>{name}</span>
                         <span>{money(actual)} spent <span aria-hidden="true">⌄</span></span>
                       </summary>
+                      {subcategory && <p className="budget-plan-note">{subcategory}</p>}
                       <p className="budget-plan-note">{money(allocation)} allocated</p>
                       <p className="budget-plan-note">
                         {money(Math.abs(difference))} {difference < 0 ? "over budget" : "remaining"}
