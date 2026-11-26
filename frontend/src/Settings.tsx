@@ -1,6 +1,7 @@
 
 import { useState } from "react";
 import "./Settings.css";
+import LinkedAccounts from './LinkedAccounts';
 
 type SettingsData = {
   name: string;
@@ -74,6 +75,7 @@ function Settings() {
         Manage your account and personalize your FinClear experience.
       </p>
 
+      <LinkedAccounts />
       <section className="settings-card">
         <h2>Profile Information</h2>
         <p>Update your personal account details.</p>

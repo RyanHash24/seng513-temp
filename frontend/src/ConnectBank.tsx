@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import AuthBrand from './AuthBrand';
 import AuthPolicy from './AuthPolicy';
+import PlaidConnectButton from './PlaidConnectButton';
 import './Signup.css';
 
 const benefits = [
@@ -28,7 +29,7 @@ export default function ConnectBank({ onContinue }: { onContinue: () => void }) 
           <div className="onboarding-recommendation">Plaid<span>Recommended</span></div>
           <h2>Connect with Plaid</h2><p>Automatically bring bank balances and transactions into FinClear.</p>
           <div className="onboarding-guidance">You choose which accounts to share.<p>Review access before completing the connection.</p></div>
-          <button className="onboarding-primary" onClick={() => setNotice('Bank linking is not available yet. You can skip this step and connect later.')}>Connect with Plaid</button>
+          <PlaidConnectButton className="onboarding-primary" onConnected={onContinue} />
         </div>
         <div className="onboarding-card"><h3>Prefer to add an account yourself?</h3><p>Track cash or an account you want to update manually.</p><button className="onboarding-secondary" onClick={() => setNotice('Manual account setup is not available yet. You can skip this step for now.')}>Add an account manually</button></div>
         <button className="login-link onboarding-skip" onClick={onContinue}>Skip for now</button><p>You can connect an account later in Settings.</p>

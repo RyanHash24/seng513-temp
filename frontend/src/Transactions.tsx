@@ -1,6 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import "./Transactions.css";
+import BankTransactions from './BankTransactions';
 
 type Transaction = {
   id: string;
@@ -66,6 +67,7 @@ function loadTransactions(): Transaction[] {
 }
 
 function Transactions() {
+  const [view, setView] = useState<'bank' | 'manual'>('bank');
   const [transactions, setTransactions] =
     useState<Transaction[]>(loadTransactions);
 
@@ -172,14 +174,18 @@ function Transactions() {
           <p>Track and manage your financial activity.</p>
         </div>
 
-        <button
+        {view === 'manual' && <button
           className="primary-button"
           onClick={() => setShowForm(!showForm)}
         >
           {showForm ? "Cancel" : "+ Add Transaction"}
-        </button>
+        </button>}
       </div>
-
+      <div className="transaction-views" role="group" aria-label="Transaction source">
+        <button type="button" className="primary-button" aria-pressed={view === 'bank'} onClick={() => setView('bank')}>Linked bank</button>
+        <button type="button" className="primary-button" aria-pressed={view === 'manual'} onClick={() => setView('manual')}>Manual transactions</button>
+      </div>
+      {view === 'bank' ? <BankTransactions /> : <>
       <div className="transaction-summary">
         <div className="transaction-card">
           <span>Total Income</span>
@@ -354,6 +360,7 @@ function Transactions() {
           )}
         </div>
       </div>
+      </>}
     </div>
   );
 }
