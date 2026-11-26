@@ -5,6 +5,7 @@ import Budgets from "./Budgets";
 import BusinessReports from "./BusinessReports";
 import ConnectBank from "./ConnectBank";
 import Dashboard from "./Dashboard";
+import { overviewPreview } from "./overviewData";
 import Login from "./Login";
 import SavingsGoals from "./SavingsGoals";
 import Settings from "./Settings";
@@ -224,26 +225,43 @@ const styles = `
 
   .fc-sidebar-footer {
     display: grid;
-    gap: 16px;
+    gap: 28px;
     margin-top: auto;
   }
 
   .fc-shell .fc-plan-link {
     display: grid;
     justify-content: start;
-    gap: 6px;
-    padding: 14px;
+    gap: 10px;
+    padding: 13px;
     border-color: transparent;
     text-align: left;
   }
 
   .fc-plan-link small { color: var(--fc-accent); }
 
+  .fc-plan-badge {
+    justify-self: start;
+    padding: 4px 6px;
+    border-radius: 4px;
+    background: var(--fc-selected);
+    color: var(--fc-accent);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+
+  .fc-plan-link .fc-plan-description { color: var(--fc-muted); font-size: 12px; font-weight: 400; line-height: 17px; }
+  .fc-plan-link .fc-plan-action { font-size: 12px; font-weight: 600; line-height: 17px; }
+  .fc-profile-details { display: grid; gap: 3px; font-size: 11px; line-height: 16px; }
+  .fc-profile-details strong { font-size: 13px; font-weight: 600; line-height: 19px; }
+  .fc-profile-details small { color: var(--fc-muted); font-size: inherit; }
+
   .fc-profile-row {
     display: flex;
     align-items: center;
     gap: 4px;
-    padding-top: 16px;
+    padding-top: 28px;
     border-top: 1px solid var(--fc-border);
   }
 
@@ -390,6 +408,10 @@ const styles = `
 `;
 
 export default function App() {
+  const viewer = overviewPreview.viewer;
+  const trialEnd = viewer.trialEndsAt ? new Intl.DateTimeFormat("en-CA", {
+    month: "short", day: "numeric", timeZone: "UTC",
+  }).format(new Date(`${viewer.trialEndsAt}T00:00:00Z`)) : null;
   const [page, setPage] = useState<Page>("dashboard");
   const [settingsSection, setSettingsSection] = useState(defaultSettingsSection);
   const [collapsed, setCollapsed] = useState(false);
@@ -522,8 +544,9 @@ export default function App() {
             aria-expanded={panel === "subscription"}
             onClick={() => togglePanel("subscription")}
           >
-            <span className="fc-long-label">Subscription</span>
-            <small className="fc-long-label">View plans →</small>
+            <span className="fc-long-label fc-plan-badge">{viewer.role === "trial" ? "FREE TRIAL" : viewer.role.toUpperCase()}</span>
+            <span className="fc-long-label fc-plan-description">{trialEnd ? `Your trial ends ${trialEnd}.` : "Manage your FinClear plan."}</span>
+            <small className="fc-long-label fc-plan-action">View plans →</small>
             <span className="fc-short-label" aria-hidden="true">Plan</span>
           </button>
 
@@ -547,8 +570,8 @@ export default function App() {
               aria-expanded={panel === "profile"}
               onClick={() => togglePanel("profile")}
             >
-              <span className="fc-avatar" aria-hidden="true">P</span>
-              <span className="fc-long-label">Personal account</span>
+              <span className="fc-avatar" aria-hidden="true">{viewer.firstName.charAt(0).toUpperCase()}</span>
+              <span className="fc-long-label fc-profile-details"><strong>{viewer.firstName}</strong><small>Personal account</small></span>
             </button>
 
             <button
@@ -688,8 +711,10 @@ export default function App() {
 
         {page === "dashboard" && (
           <Dashboard
+            data={overviewPreview}
             onViewActivity={() => navigate("transactions")}
             onReviewBudget={() => navigate("budgets")}
+            onViewPlans={() => togglePanel("subscription")}
           />
         )}
         {page === "budgets" && <Budgets />}
