@@ -222,3 +222,12 @@
       padding: 20px;
     }
   }
+
+/* Plaid controls inside the redesigned Activity screen. */
+.fc-transaction-source { display: flex; flex-wrap: wrap; gap: 8px; padding: 24px 40px 0; }
+.fc-transaction-source button { padding: 10px 14px; border: 1px solid var(--fc-border, #263c31); border-radius: 8px; background: var(--fc-surface, #12221c); color: var(--fc-text, #eafaf0); font: inherit; font-size: 13px; cursor: pointer; }
+.fc-transaction-source button[aria-pressed="true"] { background: var(--fc-selected, #163d2a); color: var(--fc-accent, #61d98f); }
+.fc-transaction-source button:focus-visible { outline: 2px solid var(--fc-accent, #61d98f); outline-offset: 2px; }
+.fc-bank-activity { min-width: 0; padding: 28px 40px 40px; }
+.fc-bank-activity h1 { margin: 0 0 24px; font-size: 30px; font-weight: 600; }
+@media (max-width: 700px) { .fc-transaction-source { padding: 20px 20px 0; } .fc-bank-activity { padding: 24px 20px; } }

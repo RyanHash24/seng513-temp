@@ -5,6 +5,6 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
-COPY server.js auth.js plaid.js plaid-sync.js plaid-investments.js ./
+COPY *.js ./
 EXPOSE 3000
 CMD ["node", "server.js"]

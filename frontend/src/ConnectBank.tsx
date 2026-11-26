@@ -10,7 +10,7 @@ const benefits = [
   ['Keep control of your connection', 'Manage linked accounts and access in Settings.'],
 ];
 
-export default function ConnectBank({ onContinue }: { onContinue: () => void }) {
+export default function ConnectBank({ onContinue, onBack = onContinue }: { onContinue: () => void; onBack?: () => void }) {
   const [notice, setNotice] = useState('');
   const [policy, setPolicy] = useState<'privacy' | 'terms' | null>(null);
   if (policy) return <AuthPolicy policy={policy} onBack={() => setPolicy(null)} />;
@@ -18,7 +18,7 @@ export default function ConnectBank({ onContinue }: { onContinue: () => void }) 
     <header><AuthBrand /><span>Create your account</span></header>
     <div className="onboarding-layout">
       <section className="signup-introduction" aria-labelledby="connect-heading">
-        <div className="signup-progress-heading"><button className="login-link" onClick={onContinue}>← Back</button><span>Step 2 of 2</span></div>
+        <div className="signup-progress-heading"><button className="login-link" onClick={onBack}>← Back</button><span>Step 2 of 2</span></div>
         <div className="signup-progress" role="progressbar" aria-label="Account setup" aria-valuenow={2} aria-valuemin={0} aria-valuemax={2}><span /><span /></div>
         <h1 id="connect-heading">Connect your bank</h1>
         <p>Bring your balances and transactions together so your budget starts with a clearer picture.</p>
