@@ -1,13 +1,16 @@
 const { Pool } = require('pg');
 const express = require('express');
 const { createAuth, getJwtSecret } = require('./auth');
+const { createPlaid } = require('./plaid');
 const PORT = 3000;
 
-function createApp(pool, authOptions) {
+function createApp(pool, authOptions, plaidOptions) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '8kb' }));
-  app.use('/api/auth', createAuth(pool, authOptions).router);
+  const auth = createAuth(pool, authOptions);
+  app.use('/api/auth', auth.router);
+  app.use('/api/plaid', createPlaid(pool, auth.requireAuth, { origins: authOptions?.origins, ...plaidOptions }));
 
   app.get('/health', (req, res) => {
     res.json({ status: 'ok' });
@@ -36,6 +39,12 @@ if (require.main === module) {
   const app = createApp(new Pool(), {
     secret: getJwtSecret(), production, trialDays: Number(process.env.TRIAL_DAYS || 14),
     origins: process.env.FRONTEND_ORIGIN ? [process.env.FRONTEND_ORIGIN] : undefined,
+  }, {
+    env: process.env.PLAID_ENV, clientId: process.env.PLAID_CLIENT_ID,
+    secret: process.env.PLAID_SECRET, sandboxSecret: process.env.PLAID_SANDBOX_SECRET,
+    productionSecret: process.env.PLAID_PRODUCTION_SECRET,
+    productionEnabled: process.env.PLAID_PRODUCTION_ENABLED === 'true',
+    encryptionKey: process.env.PLAID_TOKEN_ENCRYPTION_KEY,
   });
   app.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}`);
