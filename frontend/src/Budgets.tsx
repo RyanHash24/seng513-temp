@@ -1,123 +1,231 @@
 import { useState, type FormEvent } from "react";
 import "./Budgets.css";
 
-type Budget = {
-  id: number;
-  category: string;
-  limit: number;
-  spent: number;
+type Category = { id: number; name: string; allocation: number };
+type Plan = { start: string; budget: number; categories: Category[] };
+type DraftCategory = Omit<Category, "allocation"> & { allocation: string };
+type Editor = {
+  mode: "create" | "edit" | "replace";
+  start: string;
+  budget: string;
+  categories: DraftCategory[];
 };
 
-type DraftBudget = Omit<Budget, "limit"> & { limit: string };
+const DEMO_DATE = "2026-11-25";
+const STORAGE_KEY = "finclear-monthly-budget-plan-v2";
+const REPORT_URL = "http://localhost:7070/api/reports/monthly";
+const DAY_MS = 86_400_000;
 
-const initialBudgets: Budget[] = [
-  { id: 1, category: "Groceries", limit: 500, spent: 320 },
-  { id: 2, category: "Entertainment", limit: 200, spent: 150 },
-  { id: 3, category: "Transportation", limit: 300, spent: 90 },
-  { id: 4, category: "Shopping", limit: 250, spent: 230 },
+const sampleSpending = [
+  { name: "Groceries", amount: 32000, date: "2026-11-21", color: "#319360" },
+  { name: "Entertainment", amount: 15000, date: "2026-11-22", color: "#4779c6" },
+  { name: "Transportation", amount: 9000, date: "2026-11-23", color: "#b77724" },
+  { name: "Shopping", amount: 23000, date: "2026-11-24", color: "#8059ba" },
 ];
 
-const month = "November 2026";
-const reportApiUrl = "http://localhost:7070/api/reports/monthly";
+const samplePlan: Plan = {
+  start: "2026-11-20",
+  budget: 125000,
+  categories: [
+    { id: 1, name: "Groceries", allocation: 50000 },
+    { id: 2, name: "Entertainment", allocation: 20000 },
+    { id: 3, name: "Transportation", allocation: 30000 },
+    { id: 4, name: "Shopping", allocation: 25000 },
+  ],
+};
+
 const currency = new Intl.NumberFormat("en-CA", {
   style: "currency",
   currency: "CAD",
 });
-const money = (amount: number) => currency.format(amount);
+const dateFormat = new Intl.DateTimeFormat("en-CA", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+function money(cents: number) {
+  return currency.format(cents / 100);
+}
+
+function toCents(value: string) {
+  return Math.round(Number(value) * 100);
+}
+
+function parseDate(value: string) {
+  return new Date(`${value}T00:00:00Z`);
+}
+
+function loadPlan(): Plan | null {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    return stored === null ? samplePlan : (JSON.parse(stored) as Plan | null);
+  } catch {
+    return samplePlan;
+  }
+}
+
+function getCycle(start: string) {
+  const anchor = parseDate(start);
+  const today = parseDate(DEMO_DATE);
+  const scheduled = today < anchor;
+
+  function anniversary(offset: number) {
+    const year = anchor.getUTCFullYear();
+    const month = anchor.getUTCMonth() + offset;
+    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(year, month, Math.min(anchor.getUTCDate(), lastDay)));
+  }
+
+  let offset = 0;
+  if (!scheduled) {
+    offset =
+      (today.getUTCFullYear() - anchor.getUTCFullYear()) * 12 +
+      today.getUTCMonth() - anchor.getUTCMonth();
+
+    if (today < anniversary(offset)) offset -= 1;
+  }
+
+  const firstDay = anniversary(offset);
+  const nextStart = anniversary(offset + 1);
+  const lastDay = new Date(nextStart.getTime() - DAY_MS);
+
+  return {
+    firstDay,
+    nextStart,
+    scheduled,
+    daysLeft: Math.ceil((nextStart.getTime() - today.getTime()) / DAY_MS),
+    label: `${dateFormat.format(firstDay)} – ${dateFormat.format(lastDay)}`,
+  };
+}
+
+function getSpending(cycle: ReturnType<typeof getCycle> | null) {
+  if (!cycle || cycle.scheduled) return [];
+
+  return sampleSpending.filter(({ date }) => {
+    const posted = parseDate(date);
+    return date <= DEMO_DATE && posted >= cycle.firstDay && posted < cycle.nextStart;
+  });
+}
+
+function categoryKey(name: string) {
+  return name.trim().toLowerCase();
+}
+
+function PercentBar({ spent, limit }: { spent: number; limit: number }) {
+  const percent = limit > 0 ? (spent / limit) * 100 : spent > 0 ? Infinity : 0;
+  let className = "budget-progress-fill";
+
+  if (percent > 100) {
+    className += " budget-plan-over";
+  } else if (percent >= 80) {
+    className += " budget-progress-warning";
+  }
+
+  return (
+    <div className="budget-progress" aria-hidden="true">
+      <div className={className} style={{ width: `${Math.min(percent, 100)}%` }} />
+    </div>
+  );
+}
+
+function SpendingChart({ entries }: { entries: typeof sampleSpending }) {
+  const total = entries.reduce((sum, entry) => sum + entry.amount, 0);
+  let cumulative = 0;
+
+  const stops = entries.map(({ amount, color }) => {
+    const start = (cumulative / total) * 100;
+    cumulative += amount;
+    return `${color} ${start}% ${(cumulative / total) * 100}%`;
+  });
+
+  return (
+    <section className="budget-panel">
+      <h3>Spending breakdown</h3>
+      {total > 0 ? (
+        <>
+          <div
+            className="budget-plan-donut"
+            style={{ background: `conic-gradient(${stops.join(", ")})` }}
+            aria-hidden="true"
+          >
+            <strong>{money(total)}</strong>
+          </div>
+          <ul className="budget-plan-legend">
+            {entries.map(({ name, amount, color }) => (
+              <li key={name}>
+                <span className="budget-plan-swatch" style={{ background: color }} aria-hidden="true" />
+                <span>{name}</span>
+                <span>{money(amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="budget-plan-note">No spending this cycle.</p>
+      )}
+    </section>
+  );
+}
 
 const styles = `
-  .budget-screen-heading,
-  .budget-screen-toolbar,
-  .budget-screen-category summary,
-  .budget-screen-footer {
+  .budgets-page .budget-plan-heading,
+  .budgets-page .budget-plan-actions,
+  .budgets-page .budget-plan-row,
+  .budgets-page .budget-plan-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
   }
 
-  .budget-screen-heading { margin-bottom: 24px; }
-  .budget-screen-heading .budgets-subtitle { margin-bottom: 0; }
-  .budget-screen-toolbar { flex-wrap: wrap; }
-  .budget-screen-toolbar .budget-report-button { margin: 0; }
-
-  .budget-screen-month {
-    padding: 10px 14px;
-    font-size: 13px;
-    white-space: nowrap;
+  .budget-plan-heading, .budget-plan-summary, .budget-plan-fields {
+    margin-bottom: 24px;
   }
 
-  .budget-screen-columns {
+  .budget-plan-heading, .budget-plan-actions, .budget-plan-footer {
+    flex-wrap: wrap;
+  }
+
+  .budgets-page .budget-plan-note {
+    margin-top: 8px;
+    color: var(--budget-muted);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .budgets-page .budget-plan-amount {
+    display: block;
+    margin-top: 8px;
+    font-size: clamp(24px, 4vw, 32px);
+    overflow-wrap: anywhere;
+  }
+
+  .budget-plan-columns {
     display: grid;
     grid-template-columns: minmax(0, 7fr) minmax(220px, 3fr);
     align-items: start;
     gap: 24px;
   }
 
-  .budget-screen-side { display: grid; gap: 16px; }
-  .budget-screen-side .budget-report { margin-top: 0; }
-  .budget-screen-side .budget-report-button { width: 100%; }
-  .budget-screen-highlight { background: #163d2a; }
+  .budget-plan-stack { display: grid; gap: 16px; min-width: 0; }
+  .budget-plan-stack .budget-report { margin-top: 0; }
 
-  .budget-screen-note {
-    color: var(--budget-muted);
-    font-size: 14px;
-    line-height: 1.5;
+  .budget-plan-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+    gap: 16px;
   }
 
-  .budgets-page .budget-screen-note { margin-top: 8px; }
-  .budget-screen-category { padding: 12px 0; }
-  .budget-screen-category + .budget-screen-category {
-    border-top: 1px solid var(--budget-border);
-  }
+  .budget-plan-fields label { display: grid; gap: 8px; }
 
-  .budget-screen-category summary {
-    min-height: 36px;
-    cursor: pointer;
-    list-style: none;
-    font-size: 14px;
-  }
-
-  .budget-screen-category summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .budget-screen-category summary:focus-visible {
-    outline: 2px solid var(--budget-green);
-    outline-offset: 3px;
-  }
-
-  .budget-screen-category summary span:first-child { overflow-wrap: anywhere; }
-  .budget-screen-category summary span:last-child { white-space: nowrap; }
-  .budget-screen-category .budget-progress { margin-top: 4px; }
-
-  .budget-screen-table-wrap { overflow-x: auto; }
-  .budget-screen-table {
+  .budget-plan-fields input,
+  .budget-plan-table input {
     width: 100%;
-    min-width: 490px;
-    border-collapse: collapse;
-    font-size: 14px;
-  }
-
-  .budget-screen-table th,
-  .budget-screen-table td {
-    padding: 10px 8px;
-    border-bottom: 1px solid var(--budget-border);
-    text-align: left;
-  }
-
-  .budget-screen-table thead th {
-    background: var(--budget-background);
-    color: var(--budget-muted);
-    font-size: 12px;
-  }
-
-  .budget-screen-table tbody th { overflow-wrap: anywhere; }
-  .budget-screen-table td { white-space: nowrap; }
-  .budget-screen-table input { width: 105px; }
-
-  .budget-screen-table input {
-    padding: 8px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 12px;
     border: 1px solid var(--budget-border);
     border-radius: 8px;
     background: var(--budget-background);
@@ -125,104 +233,176 @@ const styles = `
     font: inherit;
   }
 
-  .budget-screen-table input:focus-visible {
-    outline: 2px solid var(--budget-green);
-    outline-offset: 2px;
-  }
+  .budget-plan-table-wrap { overflow-x: auto; }
 
-  .budget-screen-add { margin-top: 24px; }
-  .budget-screen-footer { margin-top: 24px; flex-wrap: wrap; }
-  .budget-screen-footer .budget-report-button { margin: 0; }
-
-  .budget-screen-balance {
-    display: block;
-    margin-top: 8px;
-    font-size: 32px;
-    overflow-wrap: anywhere;
-  }
-
-  .budget-screen-figures { margin: 16px 0 0; }
-  .budget-screen-figures div {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 8px 0;
+  .budget-plan-table {
+    width: 100%;
+    min-width: 460px;
+    border-collapse: collapse;
+    text-align: left;
     font-size: 14px;
   }
 
-  .budget-screen-figures dt { color: var(--budget-muted); }
-  .budget-screen-figures dd { margin: 0; white-space: nowrap; }
-
-  @media (max-width: 900px) {
-    .budget-screen-columns { grid-template-columns: minmax(0, 1fr); }
+  .budget-plan-table :is(th, td) {
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--budget-border);
   }
 
-  @media (max-width: 700px) {
-    .budget-screen-heading { align-items: stretch; flex-direction: column; }
+  .budget-plan-table input { min-width: 100px; }
+
+  .budget-plan-category { padding: 12px 0; }
+  .budget-plan-category + .budget-plan-category { border-top: 1px solid var(--budget-border); }
+  .budget-plan-category summary { cursor: pointer; list-style: none; }
+  .budget-plan-category summary::-webkit-details-marker { display: none; }
+
+  .budget-plan-over { background: var(--budget-red); }
+
+  .budget-plan-donut {
+    display: grid;
+    place-items: center;
+    width: 152px;
+    max-width: 100%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    margin: 20px auto;
+  }
+
+  .budget-plan-donut strong {
+    display: grid;
+    place-items: center;
+    width: 76%;
+    aspect-ratio: 1;
+    border-radius: inherit;
+    background: var(--budget-surface);
+  }
+
+  .budget-plan-legend {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+  }
+
+  .budget-plan-legend li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .budget-plan-swatch { width: 10px; height: 10px; border-radius: 2px; }
+
+  .budget-plan-footer {
+    position: sticky;
+    bottom: 12px;
+    z-index: 1;
+    margin-top: 24px;
+  }
+
+  .budget-plan-footer .budget-report-button { margin: 0; }
+  .budgets-page .budget-plan-footer button:disabled { cursor: not-allowed; }
+  .budgets-page .budget-plan-error { margin-top: 8px; color: var(--budget-red); }
+
+  @media (max-width: 900px) {
+    .budget-plan-columns { grid-template-columns: minmax(0, 1fr); }
   }
 `;
 
 function Budgets() {
-  const [budgets, setBudgets] = useState(initialBudgets);
-  const [draft, setDraft] = useState<DraftBudget[] | null>(null);
-  const [category, setCategory] = useState("");
-  const [limit, setLimit] = useState("");
+  const [plan, setPlan] = useState(loadPlan);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [categoryName, setCategoryName] = useState("");
+  const [categoryAllocation, setCategoryAllocation] = useState("");
   const [planError, setPlanError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
 
-  const totalBudget = budgets.reduce((sum, budget) => sum + budget.limit, 0);
-  const totalSpent = budgets.reduce((sum, budget) => sum + budget.spent, 0);
-  const progress = totalBudget > 0 ? (totalSpent / totalBudget) * 100 : 0;
+  const cycle = plan ? getCycle(plan.start) : null;
+  const entries = getSpending(cycle);
+  const spent = entries.reduce((sum, entry) => sum + entry.amount, 0);
 
-  function openEditor() {
-    setDraft(budgets.map((budget) => ({ ...budget, limit: String(budget.limit) })));
-    setCategory("");
-    setLimit("");
+  function openEditor(mode: Editor["mode"]) {
+    const existing = mode === "edit" ? plan : null;
+
+    setEditor({
+      mode,
+      start: existing?.start ?? DEMO_DATE,
+      budget: existing ? String(existing.budget / 100) : "",
+      categories: existing?.categories.map((category) => ({
+        ...category,
+        allocation: String(category.allocation / 100),
+      })) ?? [],
+    });
+
+    setCategoryName("");
+    setCategoryAllocation("");
     setPlanError("");
   }
 
   function addCategory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!editor) return;
 
-    const name = category.trim();
-    const amount = Number(limit);
-    if (!name || !Number.isFinite(amount) || amount <= 0) {
-      setPlanError("Enter a category name and a positive limit.");
+    const name = categoryName.trim();
+    const allocation = toCents(categoryAllocation);
+
+    if (!name || !Number.isSafeInteger(allocation) || allocation < 0) {
+      setPlanError("Enter a category name and a valid allocation.");
       return;
     }
 
-    setDraft((previous) => {
-      if (!previous) return previous;
-      const id = previous.reduce((max, budget) => Math.max(max, budget.id), 0) + 1;
-      return [...previous, { id, category: name, limit, spent: 0 }];
+    if (editor.categories.some((item) => categoryKey(item.name) === categoryKey(name))) {
+      setPlanError("This category is already in the plan.");
+      return;
+    }
+
+    const id = editor.categories.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+    setEditor({
+      ...editor,
+      categories: [...editor.categories, { id, name, allocation: categoryAllocation }],
     });
-    setCategory("");
-    setLimit("");
+    setCategoryName("");
+    setCategoryAllocation("");
     setPlanError("");
   }
 
   function savePlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft) return;
+    if (!editor) return;
 
-    const updated = draft.map((budget) => ({
-      ...budget,
-      limit: Number(budget.limit),
+    const budget = toCents(editor.budget);
+    const categories = editor.categories.map((category) => ({
+      ...category,
+      allocation: toCents(category.allocation),
     }));
+    const allocated = categories.reduce((sum, item) => sum + item.allocation, 0);
 
-    if (updated.some((budget) => !Number.isFinite(budget.limit) || budget.limit <= 0)) {
-      setPlanError("Enter a positive limit for every category.");
+    if (
+      !editor.start ||
+      !Number.isSafeInteger(budget) ||
+      budget <= 0 ||
+      categories.some(({ allocation }) => !Number.isSafeInteger(allocation) || allocation < 0) ||
+      allocated > budget
+    ) {
+      setPlanError("Enter a valid start date and a spending budget that covers your allocations.");
       return;
     }
 
-    setBudgets(updated);
-    setDraft(null);
+    const nextPlan = { start: editor.start, budget, categories };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextPlan));
+      setPlan(nextPlan);
+      setEditor(null);
+      setPlanError("");
+    } catch {
+      setPlanError("Could not save this plan in your browser.");
+    }
   }
 
   async function downloadMonthlyReport() {
     if (downloading) return;
-
     setDownloading(true);
     setDownloadError("");
     let reportTab: Window | null = null;
@@ -231,10 +411,11 @@ function Budgets() {
       reportTab = window.open("", "_blank");
       if (reportTab) reportTab.opener = null;
 
-      const response = await fetch(reportApiUrl, {
+      const response = await fetch(REPORT_URL, {
         method: "GET",
         headers: { Accept: "application/json" },
       });
+
       if (!response.ok) {
         throw new Error(`Report request failed (${response.status}).`);
       }
@@ -269,144 +450,189 @@ function Budgets() {
     }
   }
 
-  if (draft) {
-    const allocated = draft.reduce((sum, budget) => {
-      const amount = Number(budget.limit);
-      return sum + (Number.isFinite(amount) && amount > 0 ? amount : 0);
+  if (editor) {
+    const parsedBudget = toCents(editor.budget);
+    const budget = Number.isSafeInteger(parsedBudget) ? parsedBudget : 0;
+    const allocated = editor.categories.reduce((sum, item) => {
+      const amount = toCents(item.allocation);
+      return sum + (Number.isSafeInteger(amount) && amount >= 0 ? amount : 0);
     }, 0);
-    const actual = draft.reduce((sum, budget) => sum + budget.spent, 0);
-    const remaining = allocated - actual;
-    const used = allocated > 0 ? (actual / allocated) * 100 : 0;
+    const left = budget - allocated;
+    const draftEntries = editor.start ? getSpending(getCycle(editor.start)) : [];
+    const title =
+      editor.mode === "edit" ? "Edit your monthly plan" :
+      editor.mode === "replace" ? "Create a replacement plan" :
+      "Create your monthly plan";
 
     return (
       <div className="budgets-page">
         <style>{styles}</style>
-        <button type="button" onClick={() => setDraft(null)}>
-          ← Back to Budget
-        </button>
+        <button type="button" onClick={() => setEditor(null)}>← Back to Budget</button>
 
-        <header className="budget-screen-heading">
+        <header className="budget-plan-heading">
           <div>
-            <h1>Edit your monthly plan</h1>
-            <p className="budgets-subtitle">
-              Compare your allocated budget with actual spending.
-            </p>
+            <h1>{title}</h1>
+            <p className="budget-plan-note">Set a spending budget and assign it to categories.</p>
           </div>
-          <span className="budget-panel budget-screen-month">{month}</span>
+          {editor.mode === "edit" && (
+            <button type="button" onClick={() => openEditor("replace")}>
+              Create a new plan
+            </button>
+          )}
         </header>
 
-        <div className="budget-screen-columns">
-          <div>
-            <form id="budget-edit-form" onSubmit={savePlan}>
-              <div className="budget-panel budget-screen-table-wrap">
-                <table className="budget-screen-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Category</th>
-                      <th scope="col">Allocated</th>
-                      <th scope="col">Actual spending</th>
-                      <th scope="col">Remaining</th>
-                      <th scope="col">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {draft.map((budget) => (
-                      <tr key={budget.id}>
-                        <th scope="row">{budget.category}</th>
-                        <td>
-                          <input
-                            type="number"
-                            min="0.01"
-                            step="0.01"
-                            required
-                            aria-label={`${budget.category} allocation in CAD`}
-                            value={budget.limit}
-                            onChange={(event) => {
-                              const value = event.target.value;
-                              setDraft((previous) =>
-                                previous?.map((item) =>
-                                  item.id === budget.id ? { ...item, limit: value } : item,
-                                ) ?? null,
-                              );
-                              setPlanError("");
-                            }}
-                          />
-                        </td>
-                        <td>{money(budget.spent)}</td>
-                        <td>{money(Number(budget.limit) - budget.spent)}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className="budget-delete"
-                            aria-label={`Remove ${budget.category}`}
-                            onClick={() => {
-                              if (window.confirm(`Remove ${budget.category} from the plan?`)) {
-                                setDraft((previous) =>
-                                  previous?.filter((item) => item.id !== budget.id) ?? null,
-                                );
-                              }
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </td>
+        <div className="budget-plan-columns">
+          <div className="budget-plan-stack">
+            <form id="budget-plan-form" onSubmit={savePlan}>
+              <section className="budget-panel budget-plan-fields">
+                <label>
+                  Spending budget (CAD)
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    required
+                    value={editor.budget}
+                    onChange={(event) => {
+                      setEditor({ ...editor, budget: event.target.value });
+                      setPlanError("");
+                    }}
+                  />
+                </label>
+                <label>
+                  Start date
+                  <input
+                    type="date"
+                    min="1900-01-01"
+                    max="9999-12-31"
+                    required
+                    value={editor.start}
+                    onChange={(event) => {
+                      setEditor({ ...editor, start: event.target.value });
+                      setPlanError("");
+                    }}
+                  />
+                </label>
+              </section>
+
+              <section className="budget-panel budget-plan-table-wrap">
+                <h3>Categories</h3>
+                {editor.categories.length === 0 ? (
+                  <p className="budget-plan-note">Add a category to start assigning your budget.</p>
+                ) : (
+                  <table className="budget-plan-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Category</th>
+                        <th scope="col">Allocated</th>
+                        <th scope="col">Actual spending</th>
+                        <th scope="col">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {draft.length === 0 && (
-                  <p className="budget-screen-note">Add a category to start your plan.</p>
+                    </thead>
+                    <tbody>
+                      {editor.categories.map((item) => {
+                        const actual = draftEntries.find(
+                          (entry) => categoryKey(entry.name) === categoryKey(item.name),
+                        )?.amount ?? 0;
+
+                        return (
+                          <tr key={item.id}>
+                            <th scope="row">{item.name}</th>
+                            <td>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                required
+                                aria-label={`${item.name} allocation in CAD`}
+                                value={item.allocation}
+                                onChange={(event) => {
+                                  const allocation = event.target.value;
+                                  setEditor({
+                                    ...editor,
+                                    categories: editor.categories.map((category) =>
+                                      category.id === item.id ? { ...category, allocation } : category,
+                                    ),
+                                  });
+                                  setPlanError("");
+                                }}
+                              />
+                            </td>
+                            <td>{money(actual)}</td>
+                            <td>
+                              <button
+                                type="button"
+                                className="budget-delete"
+                                aria-label={`Remove ${item.name}`}
+                                onClick={() => {
+                                  setEditor({
+                                    ...editor,
+                                    categories: editor.categories.filter(({ id }) => id !== item.id),
+                                  });
+                                  setPlanError("");
+                                }}
+                              >
+                                Remove
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 )}
-              </div>
+              </section>
             </form>
 
-            <section className="budget-panel budget-screen-add">
+            <section className="budget-panel">
               <h3>Add a category</h3>
               <form className="budget-form" onSubmit={addCategory}>
                 <input
                   aria-label="Category name"
                   placeholder="Category name"
-                  value={category}
-                  onChange={(event) => setCategory(event.target.value)}
                   required
+                  value={categoryName}
+                  onChange={(event) => setCategoryName(event.target.value)}
                 />
                 <input
                   type="number"
-                  min="0.01"
+                  min="0"
                   step="0.01"
-                  aria-label="Monthly limit in CAD"
-                  placeholder="Monthly limit"
-                  value={limit}
-                  onChange={(event) => setLimit(event.target.value)}
+                  aria-label="Allocation in CAD"
+                  placeholder="Allocation"
                   required
+                  value={categoryAllocation}
+                  onChange={(event) => setCategoryAllocation(event.target.value)}
                 />
                 <button type="submit">Add category</button>
               </form>
-              {planError && <p role="alert">{planError}</p>}
+              {planError && <p className="budget-plan-error" role="alert">{planError}</p>}
             </section>
           </div>
 
           <section className="budget-panel budget-screen-highlight">
-            <h3>{remaining < 0 ? "Over budget" : "Left to spend"}</h3>
-            <strong className="budget-screen-balance">{money(Math.abs(remaining))}</strong>
-            <p className="budget-screen-note">{Math.round(used)}% of your spending budget used</p>
-            <div className="budget-progress" aria-hidden="true">
-              <div className="budget-progress-fill" style={{ width: `${Math.min(used, 100)}%` }} />
-            </div>
-            <dl className="budget-screen-figures">
-              <div><dt>Allocated budget</dt><dd>{money(allocated)}</dd></div>
-              <div><dt>Actual spending</dt><dd>{money(actual)}</dd></div>
-              <div><dt>Remaining</dt><dd>{money(remaining)}</dd></div>
-            </dl>
+            <h3>Left to assign</h3>
+            <strong className="budget-plan-amount">{money(left)}</strong>
+            <p className="budget-plan-note">{money(budget)} spending budget</p>
+            <p className="budget-plan-note">{money(allocated)} allocated</p>
           </section>
         </div>
 
-        <footer className="budget-panel budget-screen-footer">
-          <span>Editing {month}</span>
-          <div className="budget-screen-toolbar">
-            <button type="button" onClick={() => setDraft(null)}>Cancel</button>
-            <button type="submit" form="budget-edit-form" className="budget-report-button">
-              Save changes
+        <footer className="budget-panel budget-plan-footer">
+          <p>
+            {left < 0
+              ? `Reduce allocations by ${money(-left)} to save.`
+              : `${money(left)} left to assign`}
+          </p>
+          <div className="budget-plan-actions">
+            <button type="button" onClick={() => setEditor(null)}>Cancel</button>
+            <button
+              type="submit"
+              form="budget-plan-form"
+              className="budget-report-button"
+              disabled={budget <= 0 || left < 0 || !editor.start}
+            >
+              {editor.mode === "edit" ? "Save changes" : "Save plan"}
             </button>
           </div>
         </footer>
@@ -417,101 +643,91 @@ function Budgets() {
   return (
     <div className="budgets-page">
       <style>{styles}</style>
-
-      <header className="budget-screen-heading">
+      <header className="budget-plan-heading">
         <div>
           <h1>Your monthly budget</h1>
-          <p className="budgets-subtitle">See how this month is taking shape.</p>
+          <p className="budget-plan-note">Today · {dateFormat.format(parseDate(DEMO_DATE))}</p>
         </div>
-        <div className="budget-screen-toolbar">
-          <span className="budget-panel budget-screen-month">{month}</span>
-          <button type="button" className="budget-report-button" onClick={openEditor}>
-            {budgets.length ? "Edit plan" : "Create monthly plan"}
+        {plan && (
+          <button type="button" className="budget-report-button" onClick={() => openEditor("edit")}>
+            Edit plan
           </button>
-        </div>
+        )}
       </header>
 
-      <section className="budgets-summary" aria-label="Monthly budget summary">
-        <div className="budget-panel">
-          <p>Spending this month</p>
-          <h2>{money(totalSpent)}</h2>
-        </div>
-        <div className="budget-panel">
-          <p>Plan progress</p>
-          <h2>{Math.round(progress)}%</h2>
-          <p>of {money(totalBudget)} planned</p>
-        </div>
-        <div className="budget-panel">
-          <p>Reserved for saving</p>
-          <h2 className="budget-accent">Not set</h2>
-        </div>
-      </section>
-
-      <div className="budget-screen-columns">
-        <section className="budget-panel">
-          <h3>Spending by category</h3>
-          {budgets.length === 0 && (
-            <p className="budget-screen-note">No categories yet. Create a plan to add one.</p>
-          )}
-          {budgets.map((budget) => {
-            const used = (budget.spent / budget.limit) * 100;
-            const difference = budget.limit - budget.spent;
-
-            return (
-              <article key={budget.id} className="budget-screen-category">
-                <details>
-                  <summary>
-                    <span>{budget.category}</span>
-                    <span>{money(budget.spent)} spent <span aria-hidden="true">⌄</span></span>
-                  </summary>
-                  <p className="budget-screen-note">
-                    {money(budget.limit)} planned · {Math.round(used)}% used
-                  </p>
-                  <p className="budget-screen-note">
-                    {money(Math.abs(difference))} {difference >= 0 ? "remaining" : "over budget"}
-                  </p>
-                </details>
-                <div className="budget-progress" aria-hidden="true">
-                  <div
-                    className={used >= 80
-                      ? "budget-progress-fill budget-progress-warning"
-                      : "budget-progress-fill"}
-                    style={{ width: `${Math.min(used, 100)}%` }}
-                  />
-                </div>
-              </article>
-            );
-          })}
-        </section>
-
-        <div className="budget-screen-side">
-          <section className="budget-panel budget-screen-highlight">
-            <h3>Make your plan work for you</h3>
-            <p className="budget-screen-note">
-              Adjust category limits and compare them with your spending.
+      {plan && cycle ? (
+        <>
+          <section className="budget-panel budget-plan-summary">
+            <h3>{cycle.scheduled ? "Plan scheduled" : "Spending this cycle"}</h3>
+            <p className="budget-plan-note">{cycle.label}</p>
+            <strong className="budget-plan-amount">{money(spent)} spent</strong>
+            <p className="budget-plan-note">of {money(plan.budget)} spending budget</p>
+            <PercentBar spent={spent} limit={plan.budget} />
+            <p className="budget-plan-note">
+              {money(Math.abs(plan.budget - spent))} {spent > plan.budget ? "over budget" : "remaining"}
+              {cycle.scheduled ? "" : ` · ${cycle.daysLeft} days until the next cycle`}
             </p>
-            <button type="button" className="budget-report-button" onClick={openEditor}>
-              {budgets.length ? "Edit plan" : "Create monthly plan"}
-            </button>
           </section>
 
-          <section className="budget-panel budget-report">
-            <h3>Monthly Budget Report</h3>
-            <p>Download your monthly financial summary as a PDF.</p>
-            <button
-              type="button"
-              className="budget-report-button"
-              onClick={downloadMonthlyReport}
-              disabled={downloading}
-            >
-              {downloading ? "Preparing Report..." : "Download Monthly Report"}
-            </button>
-            {downloadError && (
-              <p className="budget-report-error" role="alert">{downloadError}</p>
-            )}
-          </section>
-        </div>
-      </div>
+          <div className="budget-plan-columns">
+            <section className="budget-panel">
+              <h3>Spending by category</h3>
+              {plan.categories.length === 0 && (
+                <p className="budget-plan-note">No categories assigned. Open Edit plan to add one.</p>
+              )}
+              {plan.categories.map(({ id, name, allocation }) => {
+                const actual = entries.find(
+                  (entry) => categoryKey(entry.name) === categoryKey(name),
+                )?.amount ?? 0;
+                const difference = allocation - actual;
+
+                return (
+                  <article className="budget-plan-category" key={id}>
+                    <details>
+                      <summary className="budget-plan-row">
+                        <span>{name}</span>
+                        <span>{money(actual)} spent <span aria-hidden="true">⌄</span></span>
+                      </summary>
+                      <p className="budget-plan-note">{money(allocation)} allocated</p>
+                      <p className="budget-plan-note">
+                        {money(Math.abs(difference))} {difference < 0 ? "over budget" : "remaining"}
+                      </p>
+                    </details>
+                    <PercentBar spent={actual} limit={allocation} />
+                  </article>
+                );
+              })}
+            </section>
+
+            <div className="budget-plan-stack">
+              <SpendingChart entries={entries} />
+              <section className="budget-panel budget-report">
+                <h3>Monthly Budget Report</h3>
+                <p>Download your monthly financial summary as a PDF.</p>
+                <button
+                  type="button"
+                  className="budget-report-button"
+                  disabled={downloading}
+                  onClick={downloadMonthlyReport}
+                >
+                  {downloading ? "Preparing Report..." : "Download Monthly Report"}
+                </button>
+                {downloadError && (
+                  <p className="budget-report-error" role="alert">{downloadError}</p>
+                )}
+              </section>
+            </div>
+          </div>
+        </>
+      ) : (
+        <section className="budget-panel">
+          <h3>No monthly plan yet</h3>
+          <p className="budget-plan-note">Create a monthly plan to set your spending budget.</p>
+          <button type="button" className="budget-report-button" onClick={() => openEditor("create")}>
+            Create monthly plan
+          </button>
+        </section>
+      )}
     </div>
   );
 }
