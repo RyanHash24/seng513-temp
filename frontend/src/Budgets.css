@@ -134,12 +134,12 @@
   border-color: currentColor;
 }
 
-.budgets-page :is(button, input, summary):focus-visible {
+.budgets-page :is(button, input, select, summary):focus-visible {
   outline: 2px solid var(--budget-green);
   outline-offset: 2px;
 }
 
-.budget-form button[type="submit"],
+.budgets-page .budget-form button[type="submit"],
 .budgets-page .budget-report-button {
   border-color: var(--budget-green);
   background: var(--budget-green);
@@ -148,6 +148,10 @@
 
 .budgets-page button:disabled {
   opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.budgets-page .budget-report-button:disabled {
   cursor: wait;
 }
 
