@@ -1,3 +1,4 @@
+const { workspaceOrigin } = require('./workspace-origins');
 const express = require('express');
 const { randomBytes, randomUUID, createCipheriv, createDecipheriv } = require('node:crypto');
 const { rateLimit } = require('express-rate-limit');
@@ -57,7 +58,9 @@ function createPlaid(pool, requireAuth, config = {}, fetchImpl = fetch) {
     next();
   });
   router.use(requireAuth);
-  router.get('/status', (req, res) => res.json({ environment: host ? environment : null, configured }));
+  const otherWorkspace = workspaceOrigin(config.otherWorkspaceOrigin);
+  router.get('/status', (req, res) => res.json({ environment: host ? environment : null, configured,
+    ...(otherWorkspace && !origins.includes(otherWorkspace) ? { otherWorkspace } : {}) }));
   router.use((req, res, next) => {
     if (req.method !== 'GET' && (!origins.includes(req.get('Origin')) || !req.is('application/json'))) {
       return res.status(403).json({ error: 'Request origin or content type is not allowed.' });
@@ -71,8 +74,12 @@ function createPlaid(pool, requireAuth, config = {}, fetchImpl = fetch) {
     }
     next();
   });
-  router.use(rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false,
-    message: { error: 'Too many bank requests. Please try again shortly.' } }));
+  const limitOptions = { windowMs: 60000, standardHeaders: 'draft-8', legacyHeaders: false };
+  const storedReads = rateLimit({ ...limitOptions, limit: 300, keyGenerator: req => req.user.id,
+    message: { error: 'Too many requests for saved bank data. Please try again shortly.' } });
+  const bankActions = rateLimit({ ...limitOptions, limit: 30,
+    message: { error: 'Too many bank requests. Please try again shortly.' } });
+  router.use((req, res, next) => (['GET', 'HEAD'].includes(req.method) ? storedReads : bankActions)(req, res, next));
   async function request(path, body) {
     for (const [field, type] of [['access_token', 'access'], ['public_token', 'public'], ['link_token', 'link']]) {
       if (body[field] !== undefined) checkToken(body[field], type);

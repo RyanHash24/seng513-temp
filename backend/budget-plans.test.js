@@ -77,6 +77,37 @@ test('verified users save, replace and synchronize their own budget through the 
     assert.equal((await save(second, 0, { ...plan, categories })).status, 403);
     assert.equal((await read(owner)).revision, 0);
   });
+  await t.test('drafts persist independently of the active budget and protect concurrent edits', async () => {
+    const editor = { mode: 'create', start: plan.start, budget: '500', accountIds: [],
+      categories: [{ id: 1, name: 'Shopping', allocation: '450', targets: [] }] };
+    async function draft(actor, draftId, value = editor, method = 'PUT') {
+      return fetch(base + '/budget-plan/draft', { method, headers: { Cookie: actor.cookie, 'X-FinClear-User': actor.id,
+        Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ revision: 0, environment: 'sandbox', draftId, editor: value }) });
+    }
+    const first = await draft(owner, null);
+    assert.equal(first.status, 200);
+    const { draft: saved, plan: active } = await first.json();
+    assert.equal(active, null);
+    assert.equal((await read(mobile)).draft.id, saved.id);
+    assert.equal((await read(second)).draft, undefined);
+    assert.equal((await draft(owner, null)).status, 200, 'retry after losing the successful draft response');
+    assert.equal((await draft(owner, null, { ...editor, budget: '501' })).status, 409);
+    const update = await draft(mobile, saved.id, { ...editor, budget: '' });
+    assert.equal(update.status, 200);
+    const latest = (await update.json()).draft;
+    assert.notEqual(latest.id, saved.id);
+    assert.equal((await draft(owner, saved.id, editor, 'DELETE')).status, 409);
+    assert.equal((await request(owner, { revision: 0, environment: 'sandbox', draftId: saved.id, plan })).status, 409);
+    assert.equal((await read(owner)).revision, 0);
+    assert.equal((await draft(owner, latest.id, editor, 'DELETE')).status, 200);
+    assert.equal((await read(owner)).draft, undefined);
+    const publisher = await user('premium');
+    const other = await draft(publisher, null);
+    const otherDraft = (await other.json()).draft;
+    const published = await request(publisher, { revision: 0, environment: 'sandbox', draftId: otherDraft.id, plan });
+    assert.equal(published.status, 200);
+    assert.equal((await published.json()).draft, undefined);
+  });
   await t.test('create, edit and replacement reject a cent in either direction without modifying the saved revision', async () => {
     for (let revision = 0; revision < 3; revision++) {
       for (const offset of [-1, 1])
@@ -90,6 +121,31 @@ test('verified users save, replace and synchronize their own budget through the 
       assert.equal((await save(owner, revision, next)).status, 200, 'retry after a lost response');
     }
     assert.equal((await read(second)).plan, null);
+  });
+  await t.test('history and its PDF use the closing revision, selected accounts and exact cycle boundaries', async () => {
+    const actor = await user('premium');
+    const selected = await account(actor.id, 'sandbox');
+    const ignored = await account(actor.id, 'sandbox');
+    for (const [revision, limit, saved] of [[1, 80000, '2024-09-01'], [2, 90000, '2024-10-20']])
+      await pool.query(`INSERT INTO monthly_budget_plans(user_id,environment,revision,starts_on,limit_cents,categories,account_ids,saved_at)
+        VALUES ($1,'sandbox',$2,'2024-09-19',$3,$4,$5,$6)`, [actor.id, revision, limit, JSON.stringify([{ id: 1, name: 'Shopping', allocation: limit }]), [selected], saved]);
+    for (const [id, date, amount, kind] of [[selected,'2024-09-18',-25,'expense'],[selected,'2024-09-19',-500,'expense'],
+      [selected,'2024-10-18',50,'refund'],[selected,'2024-10-19',-70,'expense'],[ignored,'2024-10-01',-200,'expense']])
+      await pool.query(`INSERT INTO transactions(user_id,account_id,booked_on,amount,kind,description,provider_category)
+        VALUES ($1,$2,$3,$4,$5,'Fixture purchase','GENERAL_MERCHANDISE_CLOTHING')`,[actor.id,id,date,amount,kind]);
+    await pool.query('UPDATE accounts SET archived_at=now() WHERE id=$1', [selected]);
+    const get = (actor, path) => fetch(base + path, { headers: { Cookie: actor.cookie, 'X-FinClear-User': actor.id, 'X-Plaid-Environment': 'sandbox' } });
+    const history = await (await get(actor, '/budget-plan/history?before=2024-11-01')).json();
+    assert.deepEqual(history.cycles[0], { start: '2024-09-19', end: '2024-10-18' });
+    const details = await (await get(actor, '/budget-plan/history/2024-10-18')).json();
+    assert.deepEqual(details, { ...history.cycles[0], limit: 80000, spent: 45000, categories: [{ name: 'Shopping', limit: 80000, spent: 45000 }] });
+    assert.equal((await get(second, '/budget-plan/history/2024-10-18')).status, 404);
+    assert.equal((await get(actor, '/budget-plan/history/2024-10-19')).status, 404);
+    const pdf = await get(actor, '/reports/monthly?cycleEnd=2024-10-18');
+    assert.equal(pdf.status, 200);
+    assert.match(pdf.headers.get('Content-Disposition'), /2024-09-19_2024-10-18/);
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+    assert.equal((await get(second, '/reports/monthly?cycleEnd=2024-10-18')).status, 403);
   });
   await t.test('concurrent edits preserve one winner and the previous revision', async () => {
     const edits = ['2026-12-02', '2026-12-03'].map(start => ({ ...plan, start }));

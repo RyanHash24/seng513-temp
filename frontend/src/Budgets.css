@@ -299,3 +299,28 @@
   .budgets-page .budget-empty-message h2 { font-size: 26px; line-height: 36px; }
   .budget-empty-footer { gap: 8px; font-size: 12px; }
 }
+
+.budget-order-open { margin-block: .5rem; }
+.budget-order, .budget-draft-notice { margin-block: 1rem; }
+.budget-order ol { padding: 0; list-style: none; }
+.budget-order li { display: flex; align-items: center; gap: .4rem; border-bottom: 1px solid var(--budget-border); padding: .35rem 0; }
+.budget-order li span { flex: 1; }
+.budget-order button, .budget-order-open, .budget-draft-notice button, .budget-history button {
+  font: inherit; color: inherit; background: transparent; border: 1px solid var(--budget-border);
+  border-radius: .5rem; padding: .45rem .75rem; min-height: 40px; cursor: pointer;
+}
+.budget-order button:disabled { opacity: .45; cursor: default; }
+.budget-draft-notice p { margin-block: .65rem; }
+.budget-order button + button, .budget-draft-notice button + button { margin-inline-start: .35rem; }
+.budget-history h3, .budget-history h4, .budget-history p, .budget-history table { margin-block: .65rem; }
+.budget-history ul { list-style: none; padding: 0; }
+.budget-history li { margin-block: .3rem; }
+.budget-history table { width: 100%; font-size: .85rem; border-collapse: collapse; }
+.budget-history :is(th, td) { text-align: end; padding: .4rem .15rem; overflow-wrap: anywhere; }
+.budget-history th:first-child { text-align: start; }
+.budget-history caption { text-align: start; font-weight: 600; }
+.budget-history-totals div { display: flex; justify-content: space-between; padding-block: .25rem; }
+.budget-history-totals dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+.budget-category-panel-heading .budget-order { flex: 1 0 100%; margin: 0; }
+.budget-category-panel-heading .budget-order-open { margin: 0; }

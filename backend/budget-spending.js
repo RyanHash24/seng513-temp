@@ -70,9 +70,9 @@ function spendingEntry(row) {
     ...spendingCategory(row.providerCategory, row.groupName, row.categoryName), color: '#61d98f' };
 }
 
-async function readBudgetSpending(pool, userId, environment, filter) {
-  const { rows } = await pool.query(`SELECT t.id,a.id AS "accountId",t.description,
-    t.merchant_name AS "merchantName",(-t.amount*100)::text AS "spendingCents",
+async function readBudgetSpending(pool, userId, environment, filter, history = false) {
+  const { rows } = await pool.query(`SELECT t.id,a.id AS "accountId",a.name AS "accountName",t.kind,t.currency,t.description,
+    t.merchant_name AS "merchantName",(-t.amount*100)::numeric(20,0)::text AS "spendingCents",
     to_char(t.booked_on,'YYYY-MM-DD') AS date,t.provider_category AS "providerCategory",
     c.name AS "categoryName",g.name AS "groupName"
     FROM transactions t JOIN accounts a ON a.id=t.account_id AND a.user_id=t.user_id
@@ -80,19 +80,20 @@ async function readBudgetSpending(pool, userId, environment, filter) {
     LEFT JOIN categories c ON c.id=t.category_id AND c.user_id=t.user_id
     LEFT JOIN category_groups g ON g.id=c.group_id AND g.user_id=t.user_id
     WHERE t.user_id=$1 AND b.plaid_environment=$2 AND b.provider='plaid'
-    AND a.id=ANY($3::uuid[]) AND a.archived_at IS NULL AND a.source='plaid'
+    AND a.id=ANY($3::uuid[]) AND ($6 OR a.archived_at IS NULL) AND a.source='plaid'
     AND a.account_type IN ('cash','chequing','savings','credit_card')
-    AND b.status IN ('connected','reconnect_required')
+    AND ($6 OR b.status IN ('connected','reconnect_required'))
     AND t.currency='CAD' AND t.status='posted' AND t.kind IN ('expense','refund')
     AND COALESCE(t.provider_category,'') !~ '^(TRANSFER_IN|TRANSFER_OUT|LOAN_PAYMENTS|INCOME)(_|$)'
     AND t.booked_on >= $4::date AND t.booked_on <= $5::date AND t.booked_on <= CURRENT_DATE
     ORDER BY t.booked_on DESC,t.id DESC LIMIT 10001`,
-  [userId, environment, filter.accountIds, filter.start, filter.end]);
+  [userId, environment, filter.accountIds, filter.start, filter.end, history]);
   // Refuse an oversized response instead of presenting a partially counted budget.
   if (rows.length > 10000) throw new Error('Too many transactions in this period');
   const entries = rows.map(spendingEntry);
   const spent = entries.reduce((sum, entry) => sum + entry.amount, 0);
   if (!Number.isSafeInteger(spent)) throw new Error('Unsupported spending total');
+  if (history) return { entries, spent, ledger: rows.map(row => ({ ...row, cents: String(-BigInt(row.spendingCents)) })) };
   return { entries, spent };
 }
 

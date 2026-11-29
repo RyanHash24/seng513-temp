@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { BudgetCategory } from './budgetState';
 import { categorySpending, remainingTone, type BudgetSpendingEntry } from './budgetSpendingData';
 import homeIcon from './assets/budget/category-home.svg';
@@ -84,9 +84,9 @@ function Category({ category, entries, accounts }: { category: BudgetCategory; e
   </article>;
 }
 
-export default function BudgetSpendingCategories({ categories, entries, accounts }: { categories: BudgetCategory[]; entries: BudgetSpendingEntry[]; accounts: { id: string; name: string }[] }) {
+export default function BudgetSpendingCategories({ categories, entries, accounts, orderControl }: { orderControl?: ReactNode; categories: BudgetCategory[]; entries: BudgetSpendingEntry[]; accounts: { id: string; name: string }[] }) {
   return <section className="budget-panel budget-category-panel" aria-labelledby="budget-category-panel-title">
-    <header className="budget-category-panel-heading"><h3 id="budget-category-panel-title">Spending by category</h3><span>Your categories</span></header>
+    <header className="budget-category-panel-heading"><h3 id="budget-category-panel-title">Spending by category</h3>{orderControl || <span>Your categories</span>}</header>
     {categories.length === 0 ? <p className="budget-category-panel-empty">No categories assigned. Open Edit plan to add one.</p> : categories.map(category => <Category key={category.id} category={category} entries={entries} accounts={accounts} />)}
   </section>;
 }

@@ -11,6 +11,7 @@ const { monthlyReportHandler } = require('./monthly-report');
 const { createBudgetPlans } = require('./budget-plans');
 const { createPrivacy } = require('./privacy');
 const { createSecurity } = require('./security');
+const { frontendOrigins } = require('./workspace-origins');
 const PORT = 3000;
 
 const DOWNLOAD_URL_EXPIRATION_SECONDS = 300;
@@ -107,10 +108,11 @@ if (require.main === module) {
   const app = createApp(new Pool(), {
     secret: getJwtSecret(), production, trialDays: Number(process.env.TRIAL_DAYS || 14),
     googleSignInLimit: process.env.GOOGLE_SIGN_IN_LIMIT ? Number(process.env.GOOGLE_SIGN_IN_LIMIT) : undefined,
-    origins: process.env.FRONTEND_ORIGIN ? [process.env.FRONTEND_ORIGIN] : undefined,
+    origins: frontendOrigins(process.env.FRONTEND_ORIGIN, process.env.DEMO_PROFILE_TABS === 'true', production, process.env.PLAID_ENV || 'sandbox'),
     mailer: configuredMailer({ production, apiKey: process.env.RESEND_API_KEY, from: process.env.MAIL_FROM, devLinks: process.env.DEV_AUTH_LINKS === 'true' }),
     google: { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET, redirectUri: process.env.GOOGLE_REDIRECT_URI },
   }, {
+    otherWorkspaceOrigin: process.env.PLAID_OTHER_WORKSPACE_ORIGIN,
     env: process.env.PLAID_ENV, clientId: process.env.PLAID_CLIENT_ID,
     secret: process.env.PLAID_SECRET, sandboxSecret: process.env.PLAID_SANDBOX_SECRET,
     productionSecret: process.env.PLAID_PRODUCTION_SECRET,

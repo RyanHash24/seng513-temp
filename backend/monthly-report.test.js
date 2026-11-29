@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const { createApp } = require('./server');
-const { monthRange, cycleAt, summarize } = require('./monthly-report');
+const { monthRange, cycleAt, completedCycles, summarize } = require('./monthly-report');
 
 test('reports validate calendar months, year rollover and anchored budget cycles', () => {
   assert.deepEqual(monthRange('2024-02'), { month: '2024-02', start: '2024-02-01', end: '2024-03-01' });
@@ -15,6 +15,19 @@ test('reports validate calendar months, year rollover and anchored budget cycles
   assert.deepEqual(cycleAt('2024-01-31', '2024-02-28'), { start: '2024-01-31', end: '2024-02-28' });
   assert.deepEqual(cycleAt('2024-01-31', '2024-02-29'), { start: '2024-02-29', end: '2024-03-30' });
   assert.equal(cycleAt('2024-03-01', '2024-02-29'), null);
+});
+
+test('completed cycles preserve the closing revision, clip leap-month anchors and support older pages', () => {
+  const revisions = [
+    { start: '2024-06-20', savedDay: '2024-05-30' },
+    { start: '2024-01-31', savedDay: '2024-01-31' },
+  ];
+  assert.deepEqual(completedCycles(revisions, '2024-07-20'), [
+    { start: '2024-06-20', end: '2024-07-19' }, { start: '2024-03-31', end: '2024-04-29' },
+    { start: '2024-02-29', end: '2024-03-30' }, { start: '2024-01-31', end: '2024-02-28' },
+  ]);
+  assert.deepEqual(completedCycles(revisions.slice(1), '2024-04-29', 1), [{ start: '2024-02-29', end: '2024-03-30' }]);
+  assert.deepEqual(completedCycles([{ start: '2023-01-01', savedDay: '2024-07-18' }], '2024-07-20'), []);
 });
 
 test('refunds restore the budget, transfers stay separate, and amounts preserve exact cents', () => {

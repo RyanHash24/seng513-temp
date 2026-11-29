@@ -1,6 +1,6 @@
 const path = require('node:path');
 const { PDFDocument } = require('pdfkit');
-const { spendingCategory, readBudgetSpending } = require('./budget-spending');
+const { spendingCategory, readBudgetSpending, validDate } = require('./budget-spending');
 
 function monthRange(month, now = new Date(), timeZone = 'UTC') {
   if (typeof timeZone !== 'string' || !timeZone || timeZone.length > 80) return null;
@@ -41,14 +41,87 @@ async function readReportBudget(pool, userId, environment, range, timeZone = 'UT
   if (!plan) return null;
   const cycle = cycleAt(plan.start, plan.asOf);
   if (!cycle) return null;
-  const { entries, spent } = plan.accountIds.length
-    ? await readBudgetSpending(pool, userId, environment, { accountIds: plan.accountIds, start: cycle.start, end: plan.asOf })
+  const { entries, spent, ledger = [] } = plan.accountIds.length
+    ? await readBudgetSpending(pool, userId, environment, { accountIds: plan.accountIds, start: cycle.start, end: plan.asOf }, range.closed === true)
     : { entries: [], spent: 0 };
   const actuals = new Map();
   for (const entry of entries) {
     addCategorySpending(actuals, entry.name, entry.subcategory, BigInt(entry.amount), entry.name.trim().toLowerCase());
   }
-  return { ...plan, cycle, spent: BigInt(spent), actuals };
+  return { ...plan, cycle, spent: BigInt(spent), actuals, ...(range.closed ? { ledger } : {}) };
+}
+
+function shiftDay(day, offset) {
+  return new Date(Date.parse(day) + offset * 86400000).toISOString().slice(0, 10);
+}
+
+function historyDay(timeZone) {
+  if (typeof timeZone !== 'string' || !timeZone || timeZone.length > 80) return null;
+  try { return new Intl.DateTimeFormat('sv-SE', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+  catch { return null; }
+}
+
+// Revisions arrive newest first. A cycle belongs to the revision that was in
+// effect when it closed, even if the user later changes the anniversary or limit.
+function completedCycles(revisions, before, limit = 12) {
+  const cycles = [];
+  let upper = shiftDay(before, -1);
+  for (const revision of revisions) {
+    while (upper >= revision.savedDay && upper >= revision.start) {
+      const cycle = cycleAt(revision.start, upper);
+      if (cycle.end <= upper) {
+        cycles.push(cycle);
+        if (cycles.length === limit) return cycles;
+      }
+      upper = shiftDay(cycle.start, -1);
+    }
+    // A new anchor can have a different start. Restore this older revision's full window.
+    upper = [shiftDay(before, -1), shiftDay(revision.savedDay, -1)].sort()[0];
+  }
+  return cycles;
+}
+
+function budgetHistoryHandler(pool, environment) {
+  return async (req, res) => {
+    const timeZone = req.query.timeZone ?? 'UTC';
+    const today = historyDay(timeZone);
+    const before = req.query.before ?? today;
+    if (!today || !validDate(before) || before > today || before < '0001-01-02') return res.status(400).json({ error: 'Invalid history date or time zone.' });
+    try {
+      const { rows } = await pool.query(`SELECT to_char(starts_on,'YYYY-MM-DD') AS start,
+        to_char(saved_at AT TIME ZONE $3,'YYYY-MM-DD') AS "savedDay"
+        FROM monthly_budget_plans WHERE user_id=$1 AND environment=$2
+        AND saved_at < ($4::date::timestamp AT TIME ZONE $3) ORDER BY revision DESC`,
+        [req.user.id, environment, timeZone, before]);
+      const matches = completedCycles(rows, before, 13);
+      const cycles = matches.slice(0, 12);
+      res.json({ cycles, next: matches.length > cycles.length ? cycles.at(-1).end : null });
+    } catch { res.status(503).json({ error: 'Unable to load budget history. Please try again.' }); }
+  };
+}
+
+async function closedBudget(pool, userId, environment, end, timeZone) {
+  const today = historyDay(timeZone);
+  if (!today || !validDate(end) || end >= today || end < '0001-01-01')
+    throw Object.assign(new Error('Choose a completed budget period.'), { status: 400 });
+  const budget = await readReportBudget(pool, userId, environment, { end: shiftDay(end, 1), closed: true }, timeZone);
+  if (!budget || budget.cycle.end !== end)
+    throw Object.assign(new Error('No saved budget closed on this date.'), { status: 404 });
+  return budget;
+}
+
+function budgetHistoryDetailHandler(pool, environment) {
+  return async (req, res) => {
+    try {
+      const budget = await closedBudget(pool, req.user.id, environment, req.params.end, req.query.timeZone ?? 'UTC');
+      const categories = new Map(budget.categories.map(c => [c.name.trim().toLowerCase(), { name: c.name, limit: c.allocation, spent: 0 }]));
+      for (const [key, value] of budget.actuals) {
+        const category = categories.get(key) ?? { name: value.name, limit: 0 };
+        categories.set(key, { ...category, spent: Number(value.amount) });
+      }
+      res.json({ ...budget.cycle, limit: Number(budget.budget), spent: Number(budget.spent), categories: [...categories.values()] });
+    } catch (error) { res.status(error.status || 503).json({ error: error.status ? error.message : 'Unable to load this budget period.' }); }
+  };
 }
 
 async function readMonthlyTransactions(pool, userId, environment, range, timeZone = 'UTC') {
@@ -111,7 +184,7 @@ async function monthlyReportPdf(user, range, environment, rows, budget = null) {
   rows = [...rows].sort((a, b) => a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)));
   const summaries = summarize(rows);
   const doc = new PDFDocument({ size: 'A4', margin: 42,
-    info: { Title: `FinClear Monthly Budget Report ${range.month}`, Author: 'FinClear' } });
+    info: { Title: `FinClear ${range.closed ? 'Budget Cycle' : 'Monthly Budget'} Report ${range.closed ? range.start : range.month}`, Author: 'FinClear' } });
   const chunks = [];
   const result = new Promise((resolve, reject) => {
     doc.on('data', chunk => chunks.push(chunk));
@@ -130,7 +203,7 @@ async function monthlyReportPdf(user, range, environment, rows, budget = null) {
     doc.save().rect(0, 0, 595.28, 10).fill(C.green).restore();
     doc.image(logoPath, left, 20, { cover: [18, 23], align: 'center', valign: 'center' });
     doc.font('Body').fontSize(11).fillColor('#0B1512').text('FinClear', left + 25, 25, { characterSpacing: 0 });
-    doc.fontSize(8).fillColor(C.muted).text(`${range.month}  ·  MONTHLY STATEMENT  ·  ${page}`, left, 27, { width: contentWidth, align: 'right' });
+    doc.fontSize(8).fillColor(C.muted).text(`${range.closed ? range.start + '  ·  BUDGET CYCLE' : range.month + '  ·  MONTHLY STATEMENT'}  ·  ${page}`, left, 27, { width: contentWidth, align: 'right' });
     doc.save().moveTo(left, 43).lineTo(right, 43).strokeColor(C.line).lineWidth(0.7).stroke().restore();
     doc.y = 58;
     doc.x = left;
@@ -167,20 +240,20 @@ async function monthlyReportPdf(user, range, environment, rows, budget = null) {
     if (ratio > 0) doc.save().roundedRect(x, y, width * Math.min(ratio, 1), 6, 3).fill(ratio > 1 ? C.red : C.green).restore();
   }
 
-  const monthLabel = new Intl.DateTimeFormat('en-CA', {
+  const monthLabel = range.closed ? 'Budget cycle report' : new Intl.DateTimeFormat('en-CA', {
     month: 'long', year: 'numeric', timeZone: 'UTC',
   }).format(new Date(`${range.start}T00:00:00Z`));
   // Cover summary panel
   const heroY = doc.y;
   doc.save().roundedRect(left, heroY, contentWidth, 116, 10).fill(C.dark).restore();
-  doc.fontSize(8).fillColor('#BCE4CC').text('PERSONAL FINANCE  /  MONTHLY OVERVIEW', left + 18, heroY + 16, { characterSpacing: 0.6 });
+  doc.fontSize(8).fillColor('#BCE4CC').text(range.closed ? 'BUDGET  /  COMPLETED PERIOD' : 'PERSONAL FINANCE  /  MONTHLY OVERVIEW', left + 18, heroY + 16, { characterSpacing: 0.6 });
   doc.fontSize(22).fillColor(C.white).text(monthLabel, left + 18, heroY + 35, { width: 330 });
   doc.fontSize(9).fillColor('#E1EEE6').text(`Prepared for ${clean(user.firstName)} ${clean(user.lastName)}`, left + 18, heroY + 68);
   doc.fontSize(8).fillColor('#B9CEC1').text(`${rows.length} posted transactions  ·  Generated ${new Date().toISOString().slice(0, 10)}`, left + 18, heroY + 86);
   doc.save().roundedRect(right - 90, heroY + 17, 72, 22, 11).fill(environment === 'sandbox' ? '#765325' : '#1D6149').restore();
   doc.fontSize(7).fillColor(C.white).text(environment === 'sandbox' ? 'SANDBOX' : 'PERSONAL', right - 90, heroY + 24, { width: 72, align: 'center', characterSpacing: 0.4 });
   doc.y = heroY + 132;
-  doc.fontSize(8).fillColor(C.muted).text('A personalized view of posted cash, chequing, savings and credit card activity. Archived account history is included. Pending and removed transactions are excluded.', left, doc.y, { width: contentWidth, lineGap: 2 });
+  doc.fontSize(8).fillColor(C.muted).text(range.closed ? `Selected accounts · ${budget.cycle.start} through ${budget.cycle.end}. Posted purchases and refunds are included.` : 'A personalized view of posted cash, chequing, savings and credit card activity. Archived account history is included. Pending and removed transactions are excluded.', left, doc.y, { width: contentWidth, lineGap: 2 });
   doc.moveDown(0.65);
   if (environment === 'sandbox') {
     doc.save().roundedRect(left, doc.y, contentWidth, 26, 5).fill('#FFF4DE').restore();
@@ -212,7 +285,7 @@ async function monthlyReportPdf(user, range, environment, rows, budget = null) {
     const statementEnd = new Date(`${range.end}T00:00:00Z`);
     statementEnd.setUTCDate(statementEnd.getUTCDate() - 1);
     const statementEndLabel = statementEnd.toISOString().slice(0, 10);
-    doc.fontSize(7).fillColor(C.muted).text(`The statement covers all eligible personal accounts from ${range.start} to ${statementEndLabel}. The budget includes spending on selected accounts from ${cycle.start} through ${budget.asOf}.`, left, doc.y, { width: contentWidth });
+    doc.fontSize(7).fillColor(C.muted).text(range.closed ? 'Targets reflect the plan saved at the close of this period. Actual spending includes posted purchases less refunds on its selected accounts.' : `The statement covers all eligible personal accounts from ${range.start} to ${statementEndLabel}. The budget includes spending on selected accounts from ${cycle.start} through ${budget.asOf}.`, left, doc.y, { width: contentWidth });
     doc.moveDown(0.5);
     const remaining = BigInt(budget.budget) - spent;
     const overviewY = doc.y;
@@ -255,7 +328,7 @@ async function monthlyReportPdf(user, range, environment, rows, budget = null) {
     }
   }
   if (!rows.length) {
-    heading('No activity recorded', 'No posted transactions were found for your accounts in this calendar month.');
+    heading('No activity recorded', range.closed ? 'No posted spending was found for the accounts and dates in this budget cycle.' : 'No posted transactions were found for your accounts in this calendar month.');
   }
   for (const [currency, summary] of [...summaries].sort(([a], [b]) => a.localeCompare(b))) {
     ensure(currency === 'CAD' ? 76 : 125);
@@ -373,8 +446,9 @@ function monthlyReportHandler(pool, environment) {
   return async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     const timeZone = req.query.timeZone ?? 'UTC';
-    const range = monthRange(req.query.month, new Date(), timeZone);
-    if (!range) return res.status(400).json({ error: 'Choose a valid month in YYYY-MM format, up to the current month.' });
+    const isCycle = req.query.cycleEnd !== undefined;
+    const range = isCycle ? null : monthRange(req.query.month, new Date(), timeZone);
+    if (!isCycle && !range) return res.status(400).json({ error: 'Choose a valid month in YYYY-MM format, up to the current month.' });
     if (!['sandbox', 'production'].includes(environment) || req.get('X-Plaid-Environment') !== environment) {
       return res.status(409).json({ error: 'The bank environment changed. Reload this page before downloading.' });
     }
@@ -383,15 +457,19 @@ function monthlyReportHandler(pool, environment) {
       return res.status(409).json({ error: 'Your sign-in changed. Reload before downloading.' });
     }
     try {
-      const { budget, rows } = await reportData(pool, req.user.id, environment, range, timeZone);
-      const pdf = await monthlyReportPdf(req.user, range, environment, rows, budget);
+      const data = isCycle
+        ? { budget: await closedBudget(pool, req.user.id, environment, req.query.cycleEnd, timeZone) }
+        : await reportData(pool, req.user.id, environment, range, timeZone);
+      const period = isCycle ? { ...data.budget.cycle, closed: true, end: shiftDay(data.budget.cycle.end, 1) } : range;
+      const pdf = await monthlyReportPdf(req.user, period, environment, data.rows ?? data.budget.ledger, data.budget);
+      const filename = isCycle ? `FinClear_Budget_Cycle_${period.start}_${req.query.cycleEnd}` : `FinClear_Monthly_Budget_${range.month}`;
       res.set('Content-Type', 'application/pdf');
-      res.set('Content-Disposition', `attachment; filename="FinClear_Monthly_Budget_${range.month}.pdf"`);
+      res.set('Content-Disposition', `attachment; filename="${filename}.pdf"`);
       res.send(pdf);
     } catch (error) {
-      res.status(error.status === 422 ? 422 : 503).json({ error: error.status === 422 ? error.message : 'Unable to generate your monthly report. Please try again.' });
+      res.status(error.status || 503).json({ error: error.status ? error.message : 'Unable to generate your monthly report. Please try again.' });
     }
   };
 }
 
-module.exports = { monthRange, cycleAt, readReportBudget, readMonthlyTransactions, summarize, monthlyReportPdf, monthlyReportHandler };
+module.exports = { completedCycles, budgetHistoryHandler, budgetHistoryDetailHandler, monthRange, cycleAt, readReportBudget, readMonthlyTransactions, summarize, monthlyReportPdf, monthlyReportHandler };

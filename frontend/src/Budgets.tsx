@@ -1,3 +1,4 @@
+import BudgetCategoryOrder from './BudgetCategoryOrder';
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { SavedBudget, BudgetVersion } from "./useBudgetPlan";
 import type { useSavedAccounts } from "./useSavedAccounts";
@@ -12,6 +13,7 @@ import { spendingInCycle, type BudgetSpendingEntry as SpendingEntry } from "./bu
 import { allocationError, scaleTargets, type PlanEditorState } from "./budgetEditorState";
 import "./Budgets.css";
 
+import BudgetHistory from './BudgetHistory';
 import MonthlyBudgetReport from "./MonthlyBudgetReport";
 
 const currency = new Intl.NumberFormat("en-CA", {
@@ -308,7 +310,7 @@ function SpendingChart({ entries }: { entries: SpendingEntry[] }) {
   );
 }
 
-type Editor = PlanEditorState & { base: BudgetVersion; imported: boolean };
+type Editor = PlanEditorState & { base: BudgetVersion; imported: boolean; draftId?: string };
 
 export default function Budgets({ userId, savedBudget, savedAccounts, canDownloadReports, onViewPlans, initialCreate = false, onConnectAccount, onEditorModeChange }: {
   userId: string; canDownloadReports: boolean; onViewPlans: () => void;
@@ -326,7 +328,7 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
   const plan = snapshot?.plan ?? null;
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  const [editor, setEditor] = useState<Editor | null>(() => initialCreate && snapshot && !plan && !legacy
+  const [editor, setEditor] = useState<Editor | null>(() => initialCreate && snapshot && !plan && !legacy && !snapshot.draft
     ? { mode: 'create', start: today, budget: '', categories: [], accountIds: connectedIds, base: { revision: snapshot.revision, environment: snapshot.environment }, imported: false } : null);
   const [planError, setPlanError] = useState("");
 
@@ -394,7 +396,7 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
     savingRef.current = true;
     setSaving(true);
     try {
-      await savedBudget.save(nextPlan, editor.base, editor.imported);
+      await savedBudget.save(nextPlan, editor.base, editor.imported, editor.draftId);
       setEditor(null);
       setPlanError("");
     } catch (cause) {
@@ -405,18 +407,35 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
     }
   }
 
+  async function changeDraft(discard = false) {
+    if (!snapshot || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      if (discard && snapshot.draft) await savedBudget.writeDraft(snapshot, snapshot.draft.id);
+      else if (editor) await savedBudget.writeDraft(editor.base, editor.draftId ?? null, editor);
+      setPlanError('');
+      setEditor(null);
+    } catch (cause) { setPlanError(cause instanceof Error ? cause.message : 'Unable to update the draft.'); }
+    finally { setSaving(false); savingRef.current = false; }
+  }
   const retryNotice = savedBudget.error && <div className="budget-panel" role="alert">
     <p>{savedBudget.error}</p><button type="button" onClick={savedBudget.reload}>Try again</button>
   </div>;
   if (!snapshot) return <div className="budgets-page">{retryNotice || <p role="status">Loading your budget…</p>}</div>;
 
-  const stale = editor && (editor.base.revision !== snapshot.revision || editor.base.environment !== snapshot.environment);
+  const stale = editor && (editor.base.revision !== snapshot.revision || editor.base.environment !== snapshot.environment || (editor.draftId && editor.draftId !== snapshot.draft?.id));
   const missingIds = editor?.accountIds.filter(id => !budgetAccounts.some(account => account.id === id)) ?? [];
   const editorNotice = <>
     {stale && <section className="budget-panel" role="status">
-      <p>This plan changed on another device. Your draft is still open.</p>
+      <p>The saved plan or draft changed on another device.</p>
+      {editor.draftId && snapshot.draft?.id === editor.draftId && plan && editor.base.environment === snapshot.environment &&
+        <><p>The latest plan starts {dateFormat.format(parseDate(plan.start))} with a limit of {money(plan.budget)}.</p>
+          <button type="button" onClick={() => setEditor({ ...editor, base: { revision: snapshot.revision, environment: snapshot.environment } })}>Keep draft and review changes</button></>}
+      {snapshot.draft && editor.draftId !== snapshot.draft.id && <button type="button" onClick={() => setEditor(null)}>Return to saved draft</button>}
       <button type="button" onClick={() => openEditor(plan ? 'edit' : 'create')}>Reopen latest plan</button>
     </section>}
+    {editor && !editor.draftId && snapshot.draft && <p className="budget-panel">You already have a saved draft. Return to Budget to continue or discard it.</p>}
     {!loading && !error && editor && missingIds.length > 0 && <section className="budget-panel" role="alert">
       <p>This draft includes {missingIds.length} unavailable {missingIds.length === 1 ? 'account' : 'accounts'}.</p>
       <button type="button" onClick={() => updateEditor({ accountIds: editor.accountIds.filter(id => !missingIds.includes(id)) })}>Remove unavailable accounts from this draft</button>
@@ -426,21 +445,34 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
     saving={saving} saveBlocked={!!stale || missingIds.length > 0} editor={editor} accounts={budgetAccounts} loading={loading}
     accountError={status?.configured === false && editor.accountIds.length === 0 ? '' : error}
     planError={planError} cycleLabel={getCycle(editor.start).label} previousPlan={plan}
+    onSaveDraft={() => void changeDraft()} draftBlocked={!!stale || (!!snapshot.draft && !editor.draftId)}
     onChange={updateEditor} onSave={savePlan} onCancel={() => setEditor(null)}
     onConnectAccount={onConnectAccount} onRetry={reload} onReplace={() => openEditor("replace")}
   />;
 
   if (retryNotice) return <div className="budgets-page">{retryNotice}</div>;
-  if (!plan && legacy) return <div className="budgets-page"><section className="budget-panel">
+  const draft = snapshot.draft;
+  const draftNotice = draft && <section className="budget-panel budget-draft-notice" aria-label="Saved budget draft">
+    <h3>Saved budget draft</h3>
+    <p>{draft.baseRevision === snapshot.revision ? 'Continue where you left off.' : 'Your published plan changed since this draft was saved. Review the latest plan before applying changes.'}</p>
+    <button type="button" disabled={saving} onClick={() => {
+      setPlanError('');
+      setEditor({ ...draft.editor, base: { revision: draft.baseRevision, environment: snapshot.environment }, draftId: draft.id });
+    }}>Continue draft</button>
+    <button type="button" disabled={saving} onClick={() => void changeDraft(true)}>Discard draft</button>
+    {planError && <p role="alert">{planError}</p>}
+  </section>;
+  if (!plan && legacy) return <div className="budgets-page">{draftNotice}<section className="budget-panel">
     <h1>Review your saved browser plan</h1>
     <p>Your {money(legacy.budget)} plan starts {dateFormat.format(parseDate(legacy.start))}. Review its accounts and allocations, then save it to use it across devices.</p>
     <button type="button" className="budget-report-button" disabled={loading} onClick={() => openEditor('create', true)}>Review and import plan</button>
   </section></div>;
 
-  const report = <MonthlyBudgetReport userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />;
-  if (!plan) return <BudgetEmptyState onCreatePlan={() => openEditor('create')} loadError={error} onRetry={reload}>{report}</BudgetEmptyState>;
+  const report = <><MonthlyBudgetReport userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />
+    {plan && <BudgetHistory userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />}</>;
+  if (!plan) return <BudgetEmptyState onCreatePlan={() => openEditor('create')} loadError={error} onRetry={reload}>{draftNotice}{report}</BudgetEmptyState>;
 
-  if (cycle?.scheduled) return <BudgetScheduledState plan={plan} onEdit={() => openEditor("edit")} onReplace={() => openEditor("replace")}>{report}</BudgetScheduledState>;
+  if (cycle?.scheduled) return <BudgetScheduledState plan={plan} onEdit={() => openEditor("edit")} onReplace={() => openEditor("replace")}>{draftNotice}{report}</BudgetScheduledState>;
 
   return (
     <div className="budgets-page">
@@ -458,6 +490,7 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
         )}
       </header>
 
+      {draftNotice}
       {loading || spending.loading ? <section className="budget-panel" role="status">Loading your budget spending…</section>
         : error || spending.error ? <section className="budget-panel" role="alert"><p>{error || spending.error}</p><button type="button" onClick={() => { reload(); spending.reload(); }}>Try again</button></section>
         : plan && cycle ? (
@@ -482,7 +515,10 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
           </section>
 
           <div className="budget-plan-columns">
-            <div>{extraNames.length > 0 && <p className="budget-plan-note">Spending in {extraNames.join(', ')} is included in your total. Add {extraNames.length === 1 ? 'this category' : 'these categories'} in Edit plan to assign a limit.</p>}<BudgetSpendingCategories categories={displayCategories} entries={entries} accounts={accounts} /></div>
+            <div>{extraNames.length > 0 && <p className="budget-plan-note">Spending in {extraNames.join(', ')} is included in your total. Add {extraNames.length === 1 ? 'this category' : 'these categories'} in Edit plan to assign a limit.</p>}<BudgetSpendingCategories categories={displayCategories} entries={entries} accounts={accounts}
+              orderControl={plan.categories.length > 1 && <BudgetCategoryOrder key={snapshot.revision} categories={plan.categories} onApply={async categories => {
+                await savedBudget.save({ ...plan, categories }, snapshot, false);
+              }} />} /></div>
 
             <div className="budget-plan-stack">
               <SpendingChart entries={entries} />

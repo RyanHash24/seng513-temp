@@ -1,3 +1,4 @@
+import { downloadBudgetReport } from './downloadBudgetReport';
 import { useState } from 'react';
 import { currentDay } from './budgetState';
 import type { PlaidEnvironment } from './plaid';
@@ -13,26 +14,7 @@ export default function MonthlyBudgetReport({ userId, environment, allowed, onVi
     setDownloading(true);
     setError('');
     try {
-      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      const response = await fetch(`/api/reports/monthly?${new URLSearchParams({ month, timeZone })}`, {
-        credentials: 'same-origin', cache: 'no-store',
-        headers: { Accept: 'application/pdf', 'X-Plaid-Environment': environment, 'X-FinClear-User': userId },
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        throw new Error(data.error || 'Unable to download your monthly report.');
-      }
-      if (!response.headers.get('Content-Type')?.startsWith('application/pdf')) {
-        throw new Error('The server returned an invalid report. Please try again.');
-      }
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `FinClear_Monthly_Budget_${month}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await downloadBudgetReport(userId, environment, { month }, `FinClear_Monthly_Budget_${month}.pdf`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to download your monthly report.');
     } finally {

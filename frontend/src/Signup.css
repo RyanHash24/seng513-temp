@@ -542,11 +542,19 @@
     gap: 16px;
   }
   .onboarding-page .onboarding-header {
-    display: block;
-    min-height: 32px;
+    display: flex;
+    gap: 12px;
+    justify-content: flex-start;
+    min-height: 36px;
   }
-  .onboarding-page .onboarding-header :is(.login-brand, .onboarding-caption) {
+  .onboarding-page .onboarding-header .onboarding-caption,
+  .onboarding-page .onboarding-header .login-brand > span:last-child {
     display: none;
+  }
+  .onboarding-page .onboarding-header .login-logo {
+    flex-basis: 32px;
+    width: 32px;
+    height: 32px;
   }
   .onboarding-page .onboarding-mobile-title {
     display: block;

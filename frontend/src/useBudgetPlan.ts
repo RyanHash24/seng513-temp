@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { budgetStorageKey, loadBudgetPlan, type BudgetPlan } from './budgetState';
+import type { PlanEditorState } from './budgetEditorState';
 import type { PlaidEnvironment } from './plaid';
 
 export type BudgetVersion = { revision: number; environment: PlaidEnvironment };
-type Snapshot = BudgetVersion & { plan: BudgetPlan | null };
+type Snapshot = BudgetVersion & { plan: BudgetPlan | null; draft?: { id: string; baseRevision: number; savedAt: string; editor: PlanEditorState & { imported: boolean } } };
 
-async function requestPlan(userId: string, options: RequestInit = {}): Promise<Snapshot> {
-  const response = await fetch('/api/budget-plan', {
+async function requestPlan(userId: string, options: RequestInit = {}, path = ''): Promise<Snapshot> {
+  const response = await fetch('/api/budget-plan' + path, {
     ...options, cache: 'no-store', credentials: 'same-origin',
     headers: { Accept: 'application/json', 'X-FinClear-User': userId,
       ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
@@ -24,6 +25,7 @@ export function useBudgetPlan(userId: string, visible: boolean) {
   const [legacy, setLegacy] = useState(() => loadBudgetPlan(userId));
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const mutation = useRef(0);
   const reload = useCallback(() => setAttempt(value => value + 1), []);
   const accept = useCallback((next: Snapshot) => {
     setSnapshot(current => current && current.environment === next.environment && current.revision > next.revision ? current : next);
@@ -37,11 +39,12 @@ export function useBudgetPlan(userId: string, visible: boolean) {
     async function refresh() {
       if (document.hidden || busy) return;
       busy = true;
+      const version = mutation.current;
       try {
         const next = await requestPlan(userId, { signal: controller.signal });
-        if (!controller.signal.aborted) accept(next);
+        if (!controller.signal.aborted && version === mutation.current) accept(next);
       } catch (cause) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && version === mutation.current) {
           if (cause instanceof Error && 'status' in cause && [401, 403, 409].includes(Number(cause.status))) setSnapshot(null);
           setError(cause instanceof Error ? cause.message : 'Unable to refresh your budget.');
         }
@@ -61,16 +64,17 @@ export function useBudgetPlan(userId: string, visible: boolean) {
     };
   }, [accept, attempt, userId, visible]);
 
-  async function save(plan: BudgetPlan, base: BudgetVersion, imported: boolean) {
+  async function save(plan: BudgetPlan, base: BudgetVersion, imported: boolean, draftId?: string) {
     let next: Snapshot;
     try {
       next = await requestPlan(userId, { method: 'PUT', body: JSON.stringify({
-        environment: base.environment, revision: base.revision, plan,
+        environment: base.environment, revision: base.revision, plan, draftId,
       }) });
     } catch (cause) {
       reload();
       throw cause;
     }
+    mutation.current++;
     accept(next);
     if (imported && legacy) {
       // Only retire the exact browser copy reviewed after the server acknowledges it.
@@ -81,6 +85,14 @@ export function useBudgetPlan(userId: string, visible: boolean) {
       setLegacy(null);
     }
   }
-  return { snapshot, legacy, error, reload, save };
+  async function writeDraft(base: BudgetVersion, draftId: string | null, editor?: PlanEditorState & { imported: boolean }) {
+    try {
+      const result = await requestPlan(userId, { method: editor ? 'PUT' : 'DELETE',
+        body: JSON.stringify({ environment: base.environment, revision: base.revision, draftId, editor }) }, '/draft');
+      mutation.current++;
+      accept(result);
+    } finally { reload(); }
+  }
+  return { snapshot, legacy, error, reload, save, writeDraft };
 }
 export type SavedBudget = ReturnType<typeof useBudgetPlan>;
