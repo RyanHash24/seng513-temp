@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ActivityFilters as Filters } from './activityData';
+import { calendarMonth, currentMonth } from './activityData';
 import searchIcon from './assets/navigation/search.svg';
 import filterIcon from './assets/navigation/budget.svg';
 import chevronIcon from './assets/budget/chevron-down.svg';
@@ -27,6 +28,7 @@ export default function ActivityFilters({
   onClear: () => void;
 }) {
   const [open, setOpen] = useState<'accounts' | 'categories' | 'extra' | null>(null);
+  const [extra, setExtra] = useState({ start: filters.start, end: filters.end, mode: filters.mode });
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const id = useId();
@@ -49,6 +51,7 @@ export default function ActivityFilters({
     };
   }, [open]);
   function toggle(key: 'accounts' | 'categories' | 'extra', element: HTMLButtonElement) {
+    if (key === 'extra' && open !== 'extra') setExtra({ start: filters.start, end: filters.end, mode: filters.mode });
     trigger.current = element;
     setOpen((current) => (current === key ? null : key));
   }
@@ -59,7 +62,12 @@ export default function ActivityFilters({
       [key]: values.includes(value) ? values.filter((item) => item !== value) : [...values, value],
     });
   }
-  const restricted =
+  const defaultPeriod = calendarMonth(currentMonth());
+  const customPeriod = filters.start !== defaultPeriod.start || filters.end !== defaultPeriod.end;
+  const extraCount = Number(customPeriod) + Number(filters.mode !== '');
+  const monthPeriod = calendarMonth(extra.start.slice(0, 7) || currentMonth());
+  const selectedMonth = extra.start === monthPeriod.start && extra.end === monthPeriod.end ? extra.start.slice(0, 7) : '';
+  const restricted = customPeriod ||
     filters.accounts.length > 0 ||
     filters.categories.length > 0 ||
     filters.search !== '' ||
@@ -80,7 +88,7 @@ export default function ActivityFilters({
             type="search"
             placeholder="Search transactions"
             value={filters.search}
-            onChange={(event) => onChange({ ...filters, search: event.target.value })}
+            onChange={(event) => onChange({ ...filters, search: event.currentTarget.value })}
           />
         </label>
         <div className="fcat-filter">
@@ -206,40 +214,65 @@ export default function ActivityFilters({
             onClick={(event) => toggle('extra', event.currentTarget)}
           >
             <img src={filterIcon} alt="" />
-            Filters{filters.mode ? ' (1)' : ''}
+            Filters{extraCount > 0 ? ` (${extraCount})` : ''}
           </button>
           {open === 'extra' && (
-            <div
+            <form
               id={id + '-extra'}
-              className="fcat-popover"
-              role="group"
+              className="fcat-popover fcat-date-filters"
               aria-label="Additional activity filters"
+              onSubmit={event => {
+                event.preventDefault();
+                if (!extra.start || !extra.end || extra.start > extra.end) return;
+                onChange({ ...filters, ...extra });
+                setOpen(null);
+                trigger.current?.focus();
+              }}
             >
               <div className="fcat-popover-title">
-                <strong>Show activity</strong>
-                <button onClick={() => onChange({ ...filters, mode: '' })}>Clear</button>
+                <strong>Filter activity</strong>
+                <button type="button" onClick={() => setExtra({ ...defaultPeriod, mode: '' })}>Reset</button>
               </div>
+              <label className="fcat-date-field">
+                Month
+                <input type="month" min="0001-01" max="9999-12" value={selectedMonth}
+                  onInput={event => {
+                    if (event.currentTarget.validity.valid && /^\d{4}-\d{2}$/.test(event.currentTarget.value))
+                      setExtra({ ...extra, ...calendarMonth(event.currentTarget.value) });
+                  }} />
+              </label>
+              <div className="fcat-date-range">
+                <label className="fcat-date-field">Start date
+                  <input type="date" required min="0001-01-01" max="9999-12-31" value={extra.start}
+                    onInput={event => setExtra({ ...extra, start: event.currentTarget.value })} />
+                </label>
+                <label className="fcat-date-field">End date
+                  <input type="date" required min={extra.start || '0001-01-01'} max="9999-12-31" value={extra.end}
+                    onInput={event => setExtra({ ...extra, end: event.currentTarget.value })} />
+                </label>
+              </div>
+              {extra.start && extra.end && extra.start > extra.end && <p role="alert">End date must be on or after start date.</p>}
+              <fieldset className="fcat-type-options"><legend>Show activity</legend>
               {modes.map((mode) => (
                 <label className="fcat-option" key={mode.value}>
                   <input
                     type="radio"
                     name={id + '-mode'}
-                    checked={filters.mode === mode.value}
-                    onChange={() => onChange({ ...filters, mode: mode.value })}
+                    checked={extra.mode === mode.value}
+                    onChange={() => setExtra({ ...extra, mode: mode.value })}
                   />
                   <span>{mode.label}</span>
                 </label>
               ))}
+              </fieldset>
               <button
+                type="submit"
                 className="fcat-done"
-                onClick={() => {
-                  setOpen(null);
-                  trigger.current?.focus();
-                }}
+                disabled={!extra.start || !extra.end || extra.start > extra.end}
               >
-                Done
+                Apply filters
               </button>
-            </div>
+            </form>
           )}
         </div>
         {restricted && (

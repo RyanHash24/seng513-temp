@@ -71,6 +71,24 @@ test('period loading excludes newer records and stops only below the first day',
   );
 });
 
+test('custom ranges load both months and include every record on the start and end dates', async () => {
+  const window = { start: '2026-10-25', end: '2026-11-21' };
+  const pages = [
+    [entry(0, { date: '2026-11-22' }), entry(1, { date: '2026-11-21' })],
+    [entry(2, { date: '2026-11-01' }), entry(3, { date: '2026-10-25' })],
+    [entry(4, { date: '2026-10-25' }), entry(5, { date: '2026-10-24' })],
+  ];
+  let page = 0;
+  const rows = await loadActivityPeriod(window, async () => {
+    const transactions = pages[page++];
+    return { transactions, nextCursor: { date: transactions.at(-1)!.date, id: transactions.at(-1)!.id } };
+  });
+  assert.equal(page, 3);
+  assert.deepEqual(rows.map(row => row.id), ['999', '998', '997', '996']);
+  assert.deepEqual(filterActivity(rows, [], filters({ ...window, accounts: ['a'] })).map(row => row.id), ['998', '996']);
+  assert.deepEqual(filterActivity(rows, [], filters({ start: '2026-10-25', end: '2026-10-25' })).map(row => row.id), ['997', '996']);
+});
+
 test('page failures and repeated cursors reject the result instead of publishing partial counts', async () => {
   let calls = 0;
   await assert.rejects(

@@ -622,7 +622,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
         </div>
       </aside>
 
-      <main className="fc-main">
+      <main className={page === "transactions" ? "fc-main fc-main-activity" : "fc-main"}>
         <header className="fc-topbar">
           <nav className="fc-breadcrumb" aria-label="Breadcrumb">
             <span className="fc-desktop-crumb">{workspace}</span>
