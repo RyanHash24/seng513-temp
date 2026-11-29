@@ -21,6 +21,7 @@
 }
 .login-page *, .login-page *::before, .login-page *::after { box-sizing: border-box; }
 .login-brand { position: absolute; top: 56px; left: 80px; display: flex; align-items: center; gap: 10px; font-size: 23px; line-height: 1.45; color: var(--login-text); }
+.login-brand-home { border: 0; padding: 0; background: transparent; text-align: left; }
 .login-logo { width: 40px; height: 40px; overflow: hidden; position: relative; }
 .login-logo img { position: absolute; width: 139.29%; max-width: none; height: 139.29%; left: -19.3%; top: -22.04%; }
 .login-layout { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 440px); gap: 128px; width: 100%; max-width: 1008px; margin-inline: auto; position: relative; }

@@ -12,7 +12,7 @@ function focusSignupError(element: HTMLParagraphElement | null) {
   element?.focus();
 }
 
-export default function Signup({ onSubmit, onBack }: { onSubmit: (credentials: SignupCredentials) => Promise<void>; onBack: () => void }) {
+export default function Signup({ onSubmit, onBack, onHome }: { onSubmit: (credentials: SignupCredentials) => Promise<void>; onBack: () => void; onHome?: () => void }) {
   const theme = useAuthTheme();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -44,7 +44,7 @@ export default function Signup({ onSubmit, onBack }: { onSubmit: (credentials: S
 
   if (policy) return <AuthPolicy policy={policy} theme={theme} onBack={() => setPolicy(null)} />;
   return <main className="login-page signup-page" data-theme={theme}>
-    <AuthBrand />
+      <AuthBrand onHome={onHome} />
     <header className="signup-mobile-heading">
       <button type="button" className="login-link" onClick={onBack} disabled={busy}>Back</button>
       <span>FinClear · Step 1 of 2</span>

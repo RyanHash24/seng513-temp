@@ -1,25 +1,23 @@
 import { useState, type FormEvent } from 'react';
 import '@fontsource-variable/inter';
-import logo from './assets/auth/finclear-logo.png';
+import AuthBrand from './AuthBrand';
 import google from './assets/auth/google.svg';
 import './Login.css';
 import { startGoogle } from './auth';
 import { useAuthTheme } from './useAuthTheme';
 
-export default function Login({ onSubmit, onCreateAccount, onForgotPassword, afterLogout = false, initialError = '', initialNotice = '' }: {
+export default function Login({ onSubmit, onCreateAccount, onForgotPassword, onHome, afterLogout = false, initialError = '', initialNotice = '' }: {
   onSubmit: (credentials: { email: string; password: string }) => Promise<void>;
   afterLogout?: boolean;
   initialError?: string;
   initialNotice?: string;
   onCreateAccount?: () => void;
   onForgotPassword: () => void;
+  onHome?: () => void;
 }) {
   const theme = useAuthTheme();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   // Some password managers ignore autocomplete="off" on editable login fields.
-  const [emailEditable, setEmailEditable] = useState(!afterLogout);
-  const [passwordEditable, setPasswordEditable] = useState(!afterLogout);
+  const [credentialsEditable, setCredentialsEditable] = useState(!afterLogout);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError);
   const [notice, setNotice] = useState(initialNotice);
@@ -27,9 +25,14 @@ export default function Login({ onSubmit, onCreateAccount, onForgotPassword, aft
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    const form = event.currentTarget;
+    // Read the actual fields so browser autofill works without React change events.
+    const values = new FormData(form);
+    const email = String(values.get('email') || '');
+    const password = String(values.get('password') || '');
     // A still-unfocused, read-only field doesn't participate in native required validation.
     if (!email || !password) {
-      const missing = event.currentTarget.elements.namedItem(!email ? 'email' : 'password') as HTMLInputElement;
+      const missing = form.elements.namedItem(!email ? 'email' : 'password') as HTMLInputElement;
       missing.focus();
       requestAnimationFrame(() => missing.reportValidity());
       return;
@@ -39,7 +42,7 @@ export default function Login({ onSubmit, onCreateAccount, onForgotPassword, aft
     setNotice('');
     try {
       await onSubmit({ email, password });
-      setPassword('');
+      (form.elements.namedItem('password') as HTMLInputElement).value = '';
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to log in. Please try again.');
     } finally { setBusy(false); }
@@ -47,25 +50,23 @@ export default function Login({ onSubmit, onCreateAccount, onForgotPassword, aft
 
   return (
     <main className="login-page" data-theme={theme}>
-      <div className="login-brand" aria-label="FinClear">
-        <span className="login-logo"><img src={logo} alt="" /></span><span>FinClear</span>
-      </div>
+      <AuthBrand onHome={onHome} />
       <div className="login-layout">
         <section className="login-welcome" aria-labelledby="login-heading">
           <span className="login-badge">WELCOME BACK</span>
           <div><h1 id="login-heading">Log in to your plan.</h1><p>Pick up where you left off.</p></div>
         </section>
-        <form className="login-form" onSubmit={submit} aria-label="Log in" aria-busy={busy} autoComplete={afterLogout ? 'off' : undefined}>
+        <form className="login-form" onSubmit={submit} aria-label="Log in" aria-busy={busy} autoComplete={credentialsEditable ? 'on' : 'off'}>
           <div className="login-credentials">
             <label htmlFor="login-email">Email
-              <input id="login-email" name="email" type="email" autoComplete={afterLogout ? 'off' : 'username'} placeholder="you@example.com" required maxLength={254}
-                readOnly={!emailEditable} onFocus={() => setEmailEditable(true)}
-                value={email} onChange={event => setEmail(event.target.value)} disabled={busy} />
+              <input id="login-email" name="email" type="email" autoComplete="username" placeholder="you@example.com" required maxLength={254}
+                readOnly={!credentialsEditable} onFocus={() => setCredentialsEditable(true)}
+                disabled={busy} />
             </label>
             <label htmlFor="login-password">Password
-              <input id="login-password" name="password" type="password" autoComplete={afterLogout ? 'off' : 'current-password'} placeholder="••••••••••••" required maxLength={1024}
-                readOnly={!passwordEditable} onFocus={() => setPasswordEditable(true)}
-                value={password} onChange={event => setPassword(event.target.value)} disabled={busy} />
+              <input id="login-password" name="password" type="password" autoComplete="current-password" placeholder="••••••••••••" required maxLength={1024}
+                readOnly={!credentialsEditable} onFocus={() => setCredentialsEditable(true)}
+                disabled={busy} />
             </label>
             <button className="login-link login-recovery" type="button" onClick={onForgotPassword}>Forgot password?</button>
           </div>
