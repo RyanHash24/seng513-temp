@@ -1,8 +1,9 @@
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const { verifyPassword, hashPassword, validNewPassword } = require('./auth');
+const { passwordChangeNotice } = require('./account-flows');
 
-function createSecurity(pool, requireAuth, { origins = ['http://localhost:5173', 'http://127.0.0.1:5173'], issueSession, clearSession } = {}) {
+function createSecurity(pool, requireAuth, { origins = ['http://localhost:5173', 'http://127.0.0.1:5173'], issueSession, clearSession, mailer } = {}) {
   const router = express.Router();
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -57,11 +58,15 @@ function createSecurity(pool, requireAuth, { origins = ['http://localhost:5173',
             WHERE id=$2 RETURNING id, session_version, password_changed_at`, [await hashPassword(newPassword), req.user.id])
         : await client.query('UPDATE users SET session_version=session_version+1 WHERE id=$1 RETURNING id, session_version', [req.user.id]);
       if (result.rowCount !== 1) throw new Error('Security update was not confirmed');
+      if (changingPassword) await client.query("DELETE FROM auth_tokens WHERE user_id=$1 AND purpose='reset'", [req.user.id]);
       await client.query('COMMIT');
+      client.release();
+      client = null;
       if (changingPassword) {
         // Rotate this browser's cookie; all older tokens now fail requireAuth.
         issueSession(res, result.rows[0]);
-        return res.json({ passwordChangedAt: result.rows[0].password_changed_at, otherSessionsSignedOut: true });
+        const notification = await passwordChangeNotice(mailer, req.user.email);
+        return res.json({ passwordChangedAt: result.rows[0].password_changed_at, otherSessionsSignedOut: true, notification });
       }
       clearSession(res);
       return res.sendStatus(204);

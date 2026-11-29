@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "@fontsource-variable/inter";
 import Accounts from "./Accounts";
 import Budgets from "./Budgets";
@@ -367,6 +367,7 @@ const styles = `
   .fc-panel h2, .fc-panel p { margin: 0; }
   .fc-panel p { color: var(--fc-muted); }
   .fc-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .fc-topbar .fc-mobile-help { display: none; }
 
   .fc-panel input {
     box-sizing: border-box;
@@ -381,6 +382,7 @@ const styles = `
 
   @media (max-width: 700px) {
     .fc-shell { display: block; }
+    .fc-topbar .fc-mobile-help { display: inline-flex; }
     .fc-sidebar { display: none; }
     .fc-main { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
     .fc-topbar { min-height: 64px; padding: 8px 16px; }
@@ -443,6 +445,10 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
   const [settingsSection, setSettingsSection] = useState(defaultSettingsSection);
   const [collapsed, setCollapsed] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const helpHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (panel === "help") helpHeading.current?.focus();
+  }, [panel]);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [systemDark, setSystemDark] = useState(
@@ -646,6 +652,10 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
           <div className="fc-topbar-tools">
             <span>{page === "dashboard" ? "Account amounts shown in their currency" : page === "accounts" ? "Balances shown in account currency" : page === "reports" ? "Amounts shown in report currency" : "All amounts in CAD"}</span>
 
+            <button type="button" className="fc-control fc-icon-button fc-mobile-help" aria-label="Help and support"
+              aria-expanded={panel === "help"} onClick={() => togglePanel("help")}>
+              <img className="fc-icon" src={helpIcon} alt="" />
+            </button>
             <button
               type="button"
               className="fc-control fc-icon-button"
@@ -731,8 +741,18 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
 
             {panel === "help" && (
               <>
-                <h2>Help &amp; support</h2>
-                <p>The help centre is pending.</p>
+                <h2 tabIndex={-1} ref={helpHeading}>Help &amp; support</h2>
+                <p>To save a budget, assign your entire spending limit. If you increase one category, reduce another by the same amount.</p>
+                <div className="fc-panel-actions">
+                  <button type="button" className="fc-control" onClick={() => navigate("budgets")}>Open Budget</button>
+                  <button type="button" className="fc-control" onClick={() => navigate("accounts")}>Manage bank accounts</button>
+                  <button type="button" className="fc-control" onClick={() => navigate("transactions")}>Review transactions</button>
+                </div>
+                <p>For a forgotten password, use Forgot password on the login screen. To change a password you know, open Security in Settings.</p>
+                <div className="fc-panel-actions">
+                  <button type="button" className="fc-control" onClick={() => navigate("settings")}>Open Settings</button>
+                  <button type="button" className="fc-control" onClick={() => navigate("plans")}>View plan access</button>
+                </div>
               </>
             )}
           </section>
@@ -756,7 +776,10 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
         {page === "accounts" && <Accounts connectOnOpen={connectAccountOnOpen} />}
         {page === "reports" && <BusinessReports onViewBudget={() => navigate("budgets")} onViewAccounts={() => navigate("accounts")} hasLinkedAccounts={savedAccounts.accounts.length > 0} accountsLoading={savedAccounts.loading} accountsError={savedAccounts.error} onRetryAccounts={savedAccounts.reload} />}
         {page === "savings" && <SavingsGoals />}
-        {page === "plans" && <Plans account={planAccount} refreshing={planRefreshing} refreshError={planError} onRefresh={() => void refreshPlan()} onBack={openSubscription} onContinue={() => navigate("dashboard")} />}
+        {page === "plans" && <Plans account={planAccount} onChangePlan={async role => {
+          const updated = await readUser(await authRequest("sandbox-plan", { userId: user.id, role }));
+          setPlanSnapshot({ source: user, account: updated });
+        }} refreshing={planRefreshing} refreshError={planError} onRefresh={() => void refreshPlan()} onBack={openSubscription} onContinue={() => navigate("dashboard")} />}
         {page === "settings" && (
           <Settings
             user={planAccount}

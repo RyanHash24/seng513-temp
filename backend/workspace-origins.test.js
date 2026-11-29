@@ -2,6 +2,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { frontendOrigins, workspaceOrigin } = require('./workspace-origins');
 
+test('only a configured LAN origin is allowed for phone QA in development Sandbox', () => {
+  const primary = 'http://localhost:5173', phone = 'http://192.168.1.5:5175';
+  assert.deepEqual(frontendOrigins(primary,false,false,'sandbox',phone), [primary, phone]);
+  for (const bad of ['http://192.168.example.org', 'http://localhost:5173', phone + '/path', 'http://10.1.2.3@outside.example'])
+    assert.throws(() => frontendOrigins(primary,false,false,'sandbox',bad));
+  assert.deepEqual(frontendOrigins(primary,false,true,'sandbox',phone), [primary]);
+  assert.deepEqual(frontendOrigins(primary,false,false,'production',phone), [primary]);
+});
+
 test('bank workspace links accept explicit HTTPS or local development origins', () => {
   for (const bad of ['http://bank.example', 'https://user@bank.example', 'https://bank.example/path', 'javascript:void(0)'])
     assert.equal(workspaceOrigin(bad), null);

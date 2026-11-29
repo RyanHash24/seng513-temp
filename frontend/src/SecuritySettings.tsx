@@ -84,7 +84,9 @@ export default function SecuritySettings({ onSignedOut, onPasswordChanged }: {
       const changedAt = passwordChangeResult(data);
       onPasswordChanged();
       setDetails(previous => previous ? { ...previous, passwordChangedAt: changedAt } : previous);
-      setFeedback({ message: 'Your password was updated. Other sessions were signed out; you’re still signed in here.', error: false });
+      const notice = data.notification === 'inbox' ? 'A confirmation email was requested.'
+        : data.notification === 'development' ? 'The local confirmation is in the backend logs.' : 'A confirmation email could not be sent.';
+      setFeedback({ message: `Your password was updated. Other sessions were signed out. ${notice}`, error: false });
     } catch (cause) { setFeedback({ message: cause instanceof Error ? cause.message : 'The password change could not be confirmed.', error: true }); }
     finally { clear(); setBusy(false); pending.current = false; }
   }

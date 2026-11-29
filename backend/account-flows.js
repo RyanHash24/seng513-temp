@@ -29,19 +29,43 @@ async function consume(pool, raw, purpose, newHash) {
     if (!matched) return false;
     if (purpose === 'verify') await client.query('UPDATE users SET email_verified_at=coalesce(email_verified_at,now()) WHERE id=$1', [matched.user_id]);
     else {
-      await client.query('UPDATE users SET password_hash=$2,session_version=session_version+1,password_changed_at=now() WHERE id=$1', [matched.user_id,newHash]);
+      const { rows: [user] } = await client.query('UPDATE users SET password_hash=$2,session_version=session_version+1,password_changed_at=now() WHERE id=$1 RETURNING email', [matched.user_id,newHash]);
       await client.query("DELETE FROM auth_tokens WHERE user_id=$1 AND purpose='reset'", [matched.user_id]);
+      return user;
     }
     return true;
   });
 }
-function configuredMailer({ production, apiKey, from, devLinks }) {
-  return async (to, purpose, link) => {
-    if (apiKey && from) {
-      const response = await fetch('https://api.resend.com/emails', { method:'POST', headers:{ Authorization:`Bearer ${apiKey}`, 'Content-Type':'application/json' }, body:JSON.stringify({ from, to:[to], subject:purpose==='verify'?'Verify your FinClear email':'Reset your FinClear password', text:`Open this one-time link: ${link}\nIf you did not request this, ignore this email.` }), signal:AbortSignal.timeout(10000) });
-      if (!response.ok) throw new Error('Email delivery failed');
-    } else if (!production && devLinks) console.log(`[DEVELOPMENT ONLY] ${purpose} link for ${to}: ${link}`);
-    else throw new Error('Email delivery is not configured');
-  };
+function configuredMailer({ production, apiKey, from, devLinks, fetcher = fetch }) {
+  const mode = apiKey && from ? 'inbox' : !production && devLinks ? 'development' : 'unavailable';
+  async function send(to, purpose, link) {
+    if (mode === 'unavailable') throw new Error('Email delivery is not configured');
+    const subjects = { verify: 'Verify your FinClear email', reset: 'Reset your FinClear password', changed: 'Your FinClear password was changed' };
+    const text = purpose === 'changed'
+      ? 'Your FinClear password was changed. If you did not make this change, open FinClear and use Forgot password to recover your account.'
+      : `Open this one-time link: ${link}\nIf you did not request this, ignore this email.`;
+    if (mode === 'development') {
+      console.log(`[DEVELOPMENT ONLY] ${purpose} for ${to}: ${link || subjects[purpose]}`);
+      return;
+    }
+    const response = await fetcher('https://api.resend.com/emails', {
+      method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from, to: [to], subject: subjects[purpose], text }), signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error('Email delivery failed');
+  }
+  send.mode = mode;
+  return send;
 }
-module.exports = { digest, token, validPassword, transaction, makeLink, consume, configuredMailer };
+
+async function passwordChangeNotice(mailer, email) {
+  if (!mailer || mailer.mode === 'unavailable') return 'unavailable';
+  try {
+    await mailer(email, 'changed');
+    return mailer.mode || 'inbox';
+  } catch {
+    console.warn('Password change notification delivery failed');
+    return 'unavailable';
+  }
+}
+module.exports = { digest, token, validPassword, transaction, makeLink, consume, configuredMailer, passwordChangeNotice };

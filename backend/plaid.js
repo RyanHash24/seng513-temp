@@ -217,7 +217,7 @@ function createPlaid(pool, requireAuth, config = {}, fetchImpl = fetch) {
           WHERE user_id=$1 AND provider='plaid' AND (provider_institution_id=$2 OR provider_institution_id IS NULL)
           AND plaid_environment=$3`, [req.user.id, institutionId, environment]);
         if (existing.length) throw problem(409, 'This bank is already linked. Use Reconnect on the existing connection.', existing[0].id);
-        if (!await checkQuota(client, req.user.id, 'bankConnections')) {
+        if (!await checkQuota(client, req.user.id, 'bankConnections', 'personal', undefined, req.user.sandboxPlanChanges)) {
           throw problem(403, 'Your plan has reached its bank connection limit.');
         }
         const exchanged = await request('/item/public_token/exchange', { public_token: publicToken });

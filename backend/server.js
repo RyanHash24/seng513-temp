@@ -61,10 +61,11 @@ function createApp(pool, authOptions, plaidOptions) {
   app.disable('x-powered-by');
   app.use('/api/budget-plan', express.json({ limit: '256kb' }));
   app.use(express.json({ limit: '8kb' }));
-  const auth = createAuth(pool, authOptions);
+  const sandboxPlans = authOptions?.sandboxPlans === true && !authOptions.production && plaidOptions?.env === 'sandbox';
+  const auth = createAuth(pool, { ...authOptions, sandboxPlans });
   app.use('/api/auth', auth.router);
   app.use('/api/security', createSecurity(pool, auth.requireAuth, {
-    origins: authOptions?.origins, issueSession: auth.issueSession, clearSession: auth.clearSession,
+    origins: authOptions?.origins, issueSession: auth.issueSession, clearSession: auth.clearSession, mailer: authOptions?.mailer,
   }));
   app.use('/api/privacy', createPrivacy(pool, auth.requireAuth, {
     origins: authOptions?.origins, clearSession: auth.clearSession, plaid: plaidOptions,
@@ -106,9 +107,10 @@ if (require.main === module) {
   const production = process.env.NODE_ENV === 'production';
   if (production && !process.env.FRONTEND_ORIGIN) throw new Error('FRONTEND_ORIGIN is required in production.');
   const app = createApp(new Pool(), {
+    sandboxPlans: process.env.SANDBOX_PLAN_CHANGES === 'true',
     secret: getJwtSecret(), production, trialDays: Number(process.env.TRIAL_DAYS || 14),
     googleSignInLimit: process.env.GOOGLE_SIGN_IN_LIMIT ? Number(process.env.GOOGLE_SIGN_IN_LIMIT) : undefined,
-    origins: frontendOrigins(process.env.FRONTEND_ORIGIN, process.env.DEMO_PROFILE_TABS === 'true', production, process.env.PLAID_ENV || 'sandbox'),
+    origins: frontendOrigins(process.env.FRONTEND_ORIGIN, process.env.DEMO_PROFILE_TABS === 'true', production, process.env.PLAID_ENV || 'sandbox', process.env.SANDBOX_PHONE_ORIGIN),
     mailer: configuredMailer({ production, apiKey: process.env.RESEND_API_KEY, from: process.env.MAIL_FROM, devLinks: process.env.DEV_AUTH_LINKS === 'true' }),
     google: { clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET, redirectUri: process.env.GOOGLE_REDIRECT_URI },
   }, {

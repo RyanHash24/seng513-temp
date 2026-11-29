@@ -38,6 +38,31 @@ function session(response) {
   return value.split(';')[0];
 }
 
+test('Sandbox changes persist for this owner and never change the underlying subscription', { skip: !database }, async t => {
+  const { pool, request, links } = await fixture(t, { sandboxPlans: true });
+  const normal = await fixture(t);
+  const email = 'sandbox-plan-flow@example.invalid';
+  const signup = await request('auth/signup', { fullName: 'Plan Tester', email, password, confirmPassword: password, acceptedTerms: true });
+  const cookie = session(signup);
+  const { user } = await signup.json();
+  const change = role => request('auth/sandbox-plan', { role, userId: user.id }, cookie);
+  assert.equal((await change('free')).status, 403);
+  const token = new URLSearchParams(new URL(links[0].link).hash.slice(1)).get('verify');
+  assert.equal((await request('auth/verify-email', { token })).status, 204);
+  assert.equal((await change('trial')).status, 400);
+  assert.equal((await request('auth/sandbox-plan', { role: 'free', userId: 'wrong-user' }, cookie)).status, 409);
+  for (const role of ['premium', 'free']) {
+    assert.equal((await (await change(role)).json()).user.role, role);
+    const login = await request('auth/login', { email, password });
+    const me = await (await request('auth/me', undefined, session(login))).json();
+    assert.equal(me.user.role, role);
+    assert.equal((await request('account/report-access', undefined, session(login))).status, role === 'premium' ? 204 : 403);
+  }
+  assert.equal((await pool.query('SELECT access_role FROM users WHERE id=$1', [user.id])).rows[0].access_role, 'trial');
+  assert.equal((await (await normal.request('auth/me', undefined, cookie)).json()).user.role, 'trial');
+  assert.equal((await normal.request('auth/sandbox-plan', { role: 'premium', userId: user.id }, cookie)).status, 404);
+});
+
 test('merged password, verification, security, recovery and privacy flows against PostgreSQL', { skip: !database }, async t => {
   const { pool, request, links } = await fixture(t);
   const email = 'merged-password@example.com';
@@ -74,6 +99,7 @@ test('merged password, verification, security, recovery and privacy flows agains
     assert.equal(wrong.status, 403);
     const response = await request('security/password', { currentPassword: password, newPassword: changed, confirmPassword: changed }, cookie);
     assert.equal(response.status, 200);
+    assert.deepEqual(links.filter(link => link.purpose === 'changed'), [{ email, purpose: 'changed', link: undefined }]);
     assert.equal((await request('auth/me', undefined, cookie)).status, 401);
     cookie = session(response);
     assert.equal((await request('auth/me', undefined, cookie)).status, 200);
@@ -86,6 +112,7 @@ test('merged password, verification, security, recovery and privacy flows agains
     const link = links.find(link => link.purpose === 'reset');
     const token = new URLSearchParams(new URL(link.link).hash.slice(1)).get('reset');
     assert.equal((await request('auth/reset-password', { token, password: reset, confirmPassword: reset })).status, 204);
+    assert.equal(links.filter(link => link.purpose === 'changed').length, 2);
     assert.ok((await pool.query('SELECT password_changed_at FROM users WHERE id=$1', [owner])).rows[0].password_changed_at);
     assert.equal((await request('auth/reset-password', { token, password: reset, confirmPassword: reset })).status, 400);
     assert.equal((await request('auth/me', undefined, cookie)).status, 401);

@@ -1,6 +1,6 @@
 import type { AuthUser } from './auth';
 
-export type PlanAccount = Pick<AuthUser, 'role' | 'trialEndsAt'>;
+export type PlanAccount = Pick<AuthUser, 'role' | 'trialEndsAt' | 'sandboxPlanChanges'>;
 export type BillingPeriod = 'monthly' | 'yearly';
 
 // Display examples only. These prices never change access or initiate a payment.

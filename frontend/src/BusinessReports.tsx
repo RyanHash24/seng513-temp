@@ -23,12 +23,8 @@ export default function BusinessReports({ onViewBudget, onViewAccounts, hasLinke
   const [month, setMonth] = useState(currentMonth);
   const result = useBusinessReport(source, month);
   const report = result.report;
-  const [preferredFormat, setPreferredFormat] = useState<ReportFormat>('csv');
-  const format = report?.formats.includes(preferredFormat) ? preferredFormat : report?.formats[0] ?? 'csv';
   const [preview, setPreview] = useState<{ reportId: string; month: string; format: ReportFormat } | null>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
-  const exportExplanation = result.kind === 'loading' ? 'Wait for the report to finish loading.' : result.kind === 'error'
-    ? 'Retry loading the report before exporting.' : 'A generated report is needed before export is available.';
   const cashFlow = report ? [
     { key: 'income', label: 'Money in', amount: report.moneyInCents, note: `Business income · ${reportMonth(report.month)}` },
     { key: 'expenses', label: 'Money out', amount: report.moneyOutCents, note: `Business expenses · ${reportMonth(report.month)}` },
@@ -43,10 +39,8 @@ export default function BusinessReports({ onViewBudget, onViewAccounts, hasLinke
         if (event.currentTarget.validity.valid && /^\d{4}-\d{2}$/.test(event.currentTarget.value)) { setMonth(event.currentTarget.value); setPreview(null); }
       }} /></label>
       {source && <button type="button" onClick={result.reload} disabled={result.kind === 'loading'}>Refresh report</button>}
-      {report && report.formats.length > 1 && <label className="fcr-format"><span className="fcr-sr-only">Report file format</span><select aria-label="Report file format" value={format} onChange={event => setPreferredFormat(event.currentTarget.value as ReportFormat)}>{[...new Set<ReportFormat>(report.formats)].map(value => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label>}
-      <button type="button" ref={exportButton} className="fcr-primary" disabled={result.kind !== 'ready'} aria-describedby={result.kind !== 'ready' ? 'fcr-export-unavailable' : undefined} onClick={() => report && setPreview({ reportId: report.id, month, format })}><img src={downloadIcon} alt="" />Export report · {format.toUpperCase()}</button>
+      {report?.formats.includes('pdf') && <button type="button" ref={exportButton} className="fcr-primary" onClick={() => setPreview({ reportId: report.id, month, format: 'pdf' })}><img src={downloadIcon} alt=""/>Export PDF</button>}
     </div></header>
-    {result.kind !== 'ready' && <p id="fcr-export-unavailable" className="fcr-sr-only">{exportExplanation}</p>}
     {result.kind === 'unavailable' && <section className="fcr-card fcr-state" aria-labelledby="fcr-unavailable-title"><h2 id="fcr-unavailable-title">Reports aren’t available yet</h2><p>Your monthly business reports and exports will appear here once reporting is connected.</p><button type="button" onClick={onViewBudget}>View your budget</button></section>}
     {result.kind === 'loading' && <section className="fcr-card fcr-state" role="status" aria-live="polite"><h2>Loading your report…</h2><p>{reportMonth(month)} · Business transactions</p><div className="fcr-loading-bars" aria-hidden="true"><span /><span /><span /></div></section>}
     {result.kind === 'error' && <section className="fcr-card fcr-state" role="alert"><h2>Couldn’t load your report</h2><p>{result.error}</p><button type="button" className="fcr-primary" onClick={result.reload}>Try again</button></section>}

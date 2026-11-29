@@ -70,12 +70,12 @@ async function readCurrent(client, userId, environment) {
   return { environment, revision: row.revision ?? 0, plan, ...(draft ? { draft } : {}) };
 }
 
-async function savePlan(pool, userId, sessionVersion, environment, revision, plan, draftId) {
+async function savePlan(pool, userId, sessionVersion, environment, revision, plan, draftId, sandboxPlans) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     // Lock the owner even for the first save, when there is no plan row to lock.
-    const { rows: [owner] } = await client.query(`SELECT access_role, trial_ends_at, premium_ends_at, email_verified_at, session_version
+    const { rows: [owner] } = await client.query(`SELECT access_role, trial_ends_at, premium_ends_at, email_verified_at, session_version${sandboxPlans ? ', sandbox_plan_role' : ''}
       FROM users WHERE id=$1 FOR UPDATE`, [userId]);
     if (!owner || owner.session_version !== sessionVersion) throw problem(401, 'Please log in again.');
     if (!owner.email_verified_at || owner.access_role === 'guest') throw problem(403, 'A verified account is required.');
@@ -89,7 +89,7 @@ async function savePlan(pool, userId, sessionVersion, environment, revision, pla
     }
     if (draftId && current.draft?.id !== draftId)
       throw problem(409, 'The saved draft changed. Reopen it before publishing.');
-    const policy = permissions(effectiveRole(owner));
+    const policy = permissions(owner.sandbox_plan_role || effectiveRole(owner));
     if (policy.maxBudgetCategories !== null && plan.categories.length > policy.maxBudgetCategories)
       throw problem(403, `Your plan allows up to ${policy.maxBudgetCategories} budget categories.`);
     if (plan.accountIds.length) {
@@ -185,7 +185,7 @@ function createBudgetPlans(pool, requireVerified, { origins = ['http://localhost
     const { revision, plan, draftId } = req.body;
     if (draftId != null && !uuid(draftId)) return res.status(400).json({ error: 'Invalid draft version.' });
     if (!Number.isSafeInteger(revision) || revision < 0) return res.status(400).json({ error: 'A valid budget revision is required.' });
-    try { res.json(await savePlan(pool, req.user.id, req.sessionVersion, environment, revision, validatedPlan(plan), draftId)); }
+    try { res.json(await savePlan(pool, req.user.id, req.sessionVersion, environment, revision, validatedPlan(plan), draftId, req.user.sandboxPlanChanges)); }
     catch (error) { res.status(error.status || 503).json({ error: error.status ? error.message : 'Unable to save your budget. Please try again.' }); }
   });
   return router;

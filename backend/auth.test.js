@@ -164,6 +164,7 @@ test('Google permits the configured number of complete sign-ins independently of
   const { request, base } = await fixture(t, {
     database,
     googleSignInLimit,
+    mailer: async () => {},
     google: { clientId: 'test-client', clientSecret: 'test-secret', redirectUri: origin + '/api/auth/google/callback' },
     fetcher: async url => ({ ok: true, json: async () => url.includes('oauth2.googleapis.com/token')
       ? { access_token: 'test-access' }

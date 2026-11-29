@@ -9,7 +9,7 @@ export default function PlanStatus({ account, onViewPlans }: { account: PlanAcco
       : 'Current access'}</span></header>
     <p>{status.summary}</p>
     {status.timing && <p className="fc-plan-muted">{status.timing}</p>}
-    <p className="fc-plan-muted">Plan-specific limits are being finalised. Your current workspace features remain available in this preview.</p>
+    <p className="fc-plan-muted">{account.role === 'free' ? 'Includes one bank connection and up to three budget categories.' : 'Includes monthly budget PDFs and additional bank connections.'}</p>
     {onViewPlans && <button type="button" className="fc-plan-button" onClick={onViewPlans}>Compare plans</button>}
   </section>;
 }
@@ -22,7 +22,7 @@ export function SubscriptionPlans({ account, onViewPlans }: { account: PlanAccou
       <span className="fc-plan-tag">DEMO PRICING</span>
       <p className="fc-plan-price">{formatPlanMoney(demoPricing.monthlyCents)}<small> / month</small></p>
       <p className="fc-plan-muted">Or {formatPlanMoney(demoPricing.yearlyCents)} / year · Example prices only.</p>
-      <p className="fc-plan-card-note">Feature limits are being finalised. Checkout and billing changes are unavailable.</p>
+      <p className="fc-plan-card-note">{account.sandboxPlanChanges ? 'Plan changes apply to your Sandbox account. No payment is collected.' : 'Checkout and billing changes are unavailable.'}</p>
       {onViewPlans && <button type="button" className="fc-plan-button fc-plan-primary" onClick={onViewPlans}>{account.role === 'premium' ? 'View plan details' : 'Explore Premium'}</button>}
     </section>
   </div>;
