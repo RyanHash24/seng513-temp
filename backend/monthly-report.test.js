@@ -124,3 +124,20 @@ test('historical reports use the last plan saved before local month end, includi
     await pool.end();
   }
 });
+
+test('completed-cycle history follows scheduled takeovers and retains earlier closing periods', () => {
+  const november = { id: 'november', start: '2026-11-20', anchorDay: 20, autoRepeat: true, budget: 360000, categories: [], accountIds: [] };
+  const january = { ...november, id: 'january', start: '2027-01-20', budget: 400000, autoRepeat: false };
+  const revisions = [
+    { start: january.start, savedDay: '2026-11-29', schedule_state: [november, january] },
+    { start: november.start, savedDay: '2026-11-20', schedule_state: [november] },
+  ];
+  assert.deepEqual(completedCycles(revisions, '2027-02-20'), [
+    { start: '2027-01-20', end: '2027-02-19' },
+    { start: '2026-12-20', end: '2027-01-19' },
+    { start: '2026-11-20', end: '2026-12-19' },
+  ]);
+  assert.deepEqual(completedCycles([{ ...revisions[0], schedule_state: [{ ...november, autoRepeat: false }, january] }], '2027-02-20'), [
+    { start: '2027-01-20', end: '2027-02-19' }, { start: '2026-11-20', end: '2026-12-19' },
+  ]);
+});

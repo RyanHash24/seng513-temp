@@ -5,22 +5,37 @@ const { Pool } = require('pg');
 const { createApp } = require('./server');
 const { hashPassword } = require('./auth');
 const { validatedPlan } = require('./budget-plans');
+const { periodAt } = require('./budget-schedule');
+const { readReportBudget, monthRange } = require('./monthly-report');
+const planValues = ({ id, end, autoRepeat, ...value }) => value;
 
-const plan = { start: '2026-11-19', budget: 50000, accountIds: [],
+const today = new Date().toISOString().slice(0, 10);
+const future = days => new Date(Date.parse(today + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
+const validate = input => validatedPlan(input, today);
+const plan = { start: today, budget: 50000, accountIds: [],
   categories: [{ id: 4, name: 'Shopping', allocation: 50000, targets: [{ name: 'Shoes', cents: 50000 }] }] };
 
 test('plan validation uses integer cents at both allocation levels and accepts category-only allocations', () => {
-  assert.deepEqual(validatedPlan(plan), plan);
+  assert.deepEqual(validate(plan), plan);
   for (const budget of [49999, 50001, 0, 50000.1, '50000', Number.MAX_SAFE_INTEGER + 1])
-    assert.throws(() => validatedPlan({ ...plan, budget }));
+    assert.throws(() => validate({ ...plan, budget }));
   for (const start of ['0000-01-01', '2026-02-29', '2026-11-31'])
-    assert.throws(() => validatedPlan({ ...plan, start }));
-  assert.doesNotThrow(() => validatedPlan({ ...plan, start: '2028-02-29' }));
+    assert.throws(() => validate({ ...plan, start }));
+  assert.doesNotThrow(() => validatedPlan({ ...plan, start: '2028-02-29' }, '2028-02-01'));
   for (const cents of [-1, 49999, 50001, 50000.1])
-    assert.throws(() => validatedPlan({ ...plan, categories: [{ ...plan.categories[0], targets: [{ name: 'Shoes', cents }] }] }));
-  assert.throws(() => validatedPlan({ ...plan, categories: [plan.categories[0], { id: 5, name: ' shopping', allocation: 0 }] }));
-  assert.deepEqual(validatedPlan({ ...plan, categories: [{ ...plan.categories[0], targets: undefined, subcategory: 'Shoes' }] }), plan);
-  assert.doesNotThrow(() => validatedPlan({ ...plan, categories: [{ ...plan.categories[0], targets: [] }] }));
+    assert.throws(() => validate({ ...plan, categories: [{ ...plan.categories[0], targets: [{ name: 'Shoes', cents }] }] }));
+  assert.throws(() => validate({ ...plan, categories: [plan.categories[0], { id: 5, name: ' shopping', allocation: 0 }] }));
+  assert.deepEqual(validate({ ...plan, categories: [{ ...plan.categories[0], targets: undefined, subcategory: 'Shoes' }] }), plan);
+  assert.doesNotThrow(() => validate({ ...plan, categories: [{ ...plan.categories[0], targets: [] }] }));
+});
+
+test('retired fields are ignored while exact-zero spending allocation remains required', () => {
+  for (const expectedIncome of [undefined, null, 0, 40000, 'retired']) {
+    const result = validate({ ...plan, expectedIncome });
+    assert.equal(result.budget, 50000);
+    assert.equal(Object.hasOwn(result, 'expectedIncome'), false);
+    for (const offset of [-1, 1]) assert.throws(() => validate({ ...plan, expectedIncome, budget: plan.budget + offset }));
+  }
 });
 
 const database = process.env.ACCOUNT_ACCESS_TEST_DATABASE;
@@ -66,6 +81,50 @@ test('verified users save, replace and synchronize their own budget through the 
   }
   const save = (actor, revision, value) => request(actor, { revision, environment: 'sandbox', plan: value });
   const read = async actor => (await request(actor)).json();
+  await t.test('older clients cannot restore retired fields through plans or drafts', async () => {
+    const actor = await user('premium');
+    const next = { ...plan, expectedIncome: 60000 };
+    assert.equal((await save(actor, 0, next)).status, 200);
+    assert.deepEqual(planValues((await read({ ...actor, cookie: await login(actor.email) })).plan), plan);
+    assert.equal((await save(actor, 0, next)).status, 200);
+    for (const offset of [-1, 1]) assert.equal((await save(actor, 1, { ...next, budget: plan.budget + offset })).status, 422);
+    assert.equal((await read(actor)).revision, 1);
+    const editor = { mode: 'edit', start: plan.start, budget: '500', expectedIncome: '700.25', accountIds: [],
+      categories: [{ id: 4, name: 'Shopping', allocation: '500', targets: [] }] };
+    const draftResponse = await fetch(base + '/budget-plan/draft', { method: 'PUT', headers: {
+      Cookie: actor.cookie, 'X-FinClear-User': actor.id, Origin: origin, 'Content-Type': 'application/json',
+    }, body: JSON.stringify({ revision: 1, environment: 'sandbox', draftId: null, editor }) });
+    assert.equal(draftResponse.status, 200);
+    assert.equal(Object.hasOwn((await read(actor)).draft.editor, 'expectedIncome'), false);
+    assert.equal(Object.hasOwn((await read(actor)).plan, 'expectedIncome'), false);
+    assert.equal((await save(actor, 1, { ...plan, expectedIncome: 0 })).status, 200);
+    assert.equal(Object.hasOwn((await read(actor)).plan, 'expectedIncome'), false);
+    assert.equal((await save(actor, 2, plan)).status, 200);
+    assert.deepEqual(planValues((await read(actor)).plan), plan);
+  });
+  await t.test('expired first cycles are rejected on create, edit, replacement and drafts without changing saved data', async () => {
+    const actor = await user('premium');
+    const old = new Date(today + 'T00:00:00Z'); old.setUTCDate(1); old.setUTCMonth(old.getUTCMonth() - 2);
+    const expired = { ...plan, start: old.toISOString().slice(0, 10) };
+    const reject = await save(actor, 0, expired);
+    assert.equal(reject.status, 422);
+    assert.match((await reject.json()).error, /already ended/);
+    assert.equal((await read(actor)).revision, 0);
+    assert.equal((await request(actor, { revision: 0, environment: 'sandbox', plan: expired, today: expired.start })).status, 422);
+    assert.equal((await request(actor, { revision: 0, environment: 'sandbox', plan, timeZone: 'Invalid/Zone' })).status, 400);
+    assert.equal((await save(actor, 0, plan)).status, 200);
+    const saved = await read(actor);
+    for (const mode of ['edit', 'replace']) {
+      assert.equal((await save(actor, 1, expired)).status, 422);
+      const response = await fetch(base + '/budget-plan/draft', { method: 'PUT', headers: {
+        Cookie: actor.cookie, 'X-FinClear-User': actor.id, Origin: origin, 'Content-Type': 'application/json',
+      }, body: JSON.stringify({ revision: 1, environment: 'sandbox', draftId: null,
+        editor: { mode, start: expired.start, budget: '500', accountIds: [], categories: [] } }) });
+      assert.equal(response.status, 422);
+      assert.deepEqual(await read(actor), saved);
+    }
+    assert.equal((await request(actor, { revision: 1, environment: 'sandbox', operation: 'schedule', plan: { ...plan, start: periodAt({ start: today, autoRepeat: true }, future(70)).start } })).status, 200);
+  });
   await t.test('owner, verification, origin and environment are enforced before saving', async () => {
     assert.equal((await request(owner, undefined, { Cookie: '' })).status, 401);
     assert.equal((await request(unverified)).status, 403);
@@ -113,14 +172,55 @@ test('verified users save, replace and synchronize their own budget through the 
       for (const offset of [-1, 1])
         assert.equal((await save(owner, revision, { ...plan, budget: plan.budget + offset })).status, 422);
       assert.equal((await read(mobile)).revision, revision);
-      const next = { ...plan, start: ['2026-11-19', '2026-11-20', '2026-12-01'][revision],
+      const next = { ...plan, start: today,
         accountIds: revision === 0 ? [] : [owned] };
       const response = await save(owner, revision, next);
       assert.equal(response.status, 200);
-      assert.deepEqual(await read(mobile), { environment: 'sandbox', plan: next, revision: revision + 1 });
+      const current = await read(mobile);
+      assert.equal(current.environment, 'sandbox'); assert.equal(current.revision, revision + 1);
+      assert.deepEqual(planValues(current.plan), next);
       assert.equal((await save(owner, revision, next)).status, 200, 'retry after a lost response');
     }
     assert.equal((await read(second)).plan, null);
+  });
+  await t.test('scheduled plans persist independently, replacement is scoped, overlaps fail and the report keeps its current budget', async () => {
+    const actor = await user('premium');
+    const initial = { ...plan, autoRepeat: true };
+    assert.equal((await request(actor, { revision: 0, environment: 'sandbox', operation: 'create', plan: initial })).status, 200);
+    const first = await read(actor);
+    const january = { ...initial, start: periodAt({ start: today, autoRepeat: true }, future(70)).start };
+    const scheduleBody = { revision: 1, environment: 'sandbox', operation: 'schedule', plan: january };
+    assert.equal((await request(actor, scheduleBody)).status, 200);
+    assert.equal((await request(actor, scheduleBody)).status, 200, 'retry does not duplicate the scheduled plan');
+    const scheduled = await read(actor);
+    assert.equal(scheduled.revision, 2);
+    assert.deepEqual(scheduled.plan, first.plan);
+    assert.equal(scheduled.scheduledPlans.length, 1);
+    assert.equal(scheduled.scheduledPlans[0].start, january.start);
+    const report = await readReportBudget(pool, actor.id, 'sandbox', monthRange(today.slice(0, 7)));
+    assert.equal(Number(report.budget), plan.budget);
+    const target = { id: first.plan.id, start: first.plan.start };
+    for (const operation of ['edit', 'replace']) {
+      const bad = await request(actor, { revision: 2, environment: 'sandbox', operation, target, plan: january });
+      assert.equal(bad.status, 422);
+    }
+    assert.equal((await request(actor, { revision: 2, environment: 'sandbox', operation: 'schedule', plan: { ...january, start: future(5) } })).status, 422);
+    const replaced = { ...initial, budget: 80000, categories: [{ ...plan.categories[0], allocation: 80000, targets: [{ name: 'Shoes', cents: 80000 }] }] };
+    assert.equal((await request(actor, { revision: 2, environment: 'sandbox', operation: 'replace', target, plan: replaced })).status, 200);
+    const latest = await read(actor);
+    assert.equal(latest.plan.budget, 80000);
+    assert.deepEqual(latest.scheduledPlans, scheduled.scheduledPlans);
+    const futureTarget = { id: latest.scheduledPlans[0].id, start: latest.scheduledPlans[0].start };
+    assert.equal((await request(second, { revision: 0, environment: 'sandbox', operation: 'replace', target: futureTarget, plan: january })).status, 422);
+    assert.equal((await request(actor, { revision: 3, environment: 'sandbox', operation: 'edit', target, plan: { ...replaced, autoRepeat: false } })).status, 200);
+    assert.equal((await read(actor)).plan.autoRepeat, false);
+    assert.deepEqual((await read(actor)).scheduledPlans, scheduled.scheduledPlans);
+    assert.equal((await request(actor, { revision: 4, environment: 'sandbox', operation: 'cancel', target: futureTarget })).status, 200);
+    const cancelled = await read(actor);
+    assert.equal(cancelled.scheduledPlans.length, 0);
+    assert.equal(cancelled.plan.budget, replaced.budget);
+    assert.equal(cancelled.plan.autoRepeat, false);
+    assert.equal((await request(actor, { revision: 5, environment: 'sandbox', operation: 'replace', target, plan: { ...replaced, budget: plan.budget + 1 } })).status, 422);
   });
   await t.test('history and its PDF use the closing revision, selected accounts and exact cycle boundaries', async () => {
     const actor = await user('premium');
@@ -148,10 +248,11 @@ test('verified users save, replace and synchronize their own budget through the 
     assert.equal((await get(second, '/reports/monthly?cycleEnd=2024-10-18')).status, 403);
   });
   await t.test('concurrent edits preserve one winner and the previous revision', async () => {
-    const edits = ['2026-12-02', '2026-12-03'].map(start => ({ ...plan, start }));
+    const edits = [60000, 70000].map(budget => ({ ...plan, budget,
+      categories: [{ ...plan.categories[0], allocation: budget, targets: [{ name: 'Shoes', cents: budget }] }] }));
     const responses = await Promise.all([save(owner, 3, edits[0]), save(mobile, 3, edits[1])]);
     assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
-    assert.deepEqual((await read(owner)).plan, edits[responses.findIndex(r => r.status === 200)]);
+    assert.deepEqual(planValues((await read(owner)).plan), edits[responses.findIndex(r => r.status === 200)]);
     const { rowCount } = await pool.query('SELECT revision FROM monthly_budget_plans WHERE user_id=$1', [owner.id]);
     assert.equal(rowCount, 4);
   });

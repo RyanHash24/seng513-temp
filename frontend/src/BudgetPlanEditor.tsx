@@ -3,8 +3,9 @@ import BudgetCategoryOrder from './BudgetCategoryOrder';
 import { PlanAmountInput, PlanAmountPreview, type PlanAmountEdit } from './PlanAmountInput';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { budgetCatalogue } from './budgetCatalogue';
-import { allocationError, parsePlanAmount, previewPlanAmount, type DraftCategory, type PlanAmountTarget, type PlanEditorState } from './budgetEditorState';
+import { allocationError, parsePlanAmount, planStartError, previewPlanAmount, type DraftCategory, type PlanAmountTarget, type PlanEditorState } from './budgetEditorState';
 import type { BudgetPlan } from './budgetState';
+import { budgetStartDateError } from './budgetCycle';
 import deleteIcon from './assets/budget/delete.svg';
 import downIcon from './assets/budget/chevron-down.svg';
 import './BudgetPlanEditor.css';
@@ -65,7 +66,7 @@ function StartDateEditor({ value, onApply, onClose }: { value: string; onApply: 
   return <Modal title="Choose a start date" onClose={onClose}>
     <h2>Choose a start date</h2>
     <div className="plan-calendar-heading"><button type="button" aria-label="Previous month" onClick={() => setMonth(new Date(Date.UTC(year, index - 1, 1)))}>‹</button><strong>{monthFormat.format(month)}</strong><button type="button" aria-label="Next month" onClick={() => setMonth(new Date(Date.UTC(year, index + 1, 1)))}>›</button></div>
-    <p className="plan-dialog-note">Each plan runs for a full month. Choose the day your plan starts.</p>
+    <p className="plan-dialog-note" id="plan-start-date-help">Past start dates must have a first monthly period that still includes today. You can also schedule a future budget.</p>
     <div className="plan-calendar">
       {['Su','Mo','Tu','We','Th','Fr','Sa'].map(day => <span className="plan-weekday" key={day}>{day}</span>)}
       {Array.from({ length: month.getUTCDay() }, (_, i) => <span key={`blank-${i}`} />)}
@@ -73,7 +74,8 @@ function StartDateEditor({ value, onApply, onClose }: { value: string; onApply: 
         const day = i + 1;
         const iso = `${year}-${String(index + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
         const isToday = today.getFullYear() === year && today.getMonth() === index && today.getDate() === day;
-        return <button type="button" key={iso} className={iso === value ? 'plan-day-selected' : isToday ? 'plan-day-today' : ''} aria-label={dateFormat.format(date(iso))} aria-pressed={iso === value} onClick={() => { onApply(iso); onClose(); }}>{day}</button>;
+        const startError = budgetStartDateError(iso);
+        return <button type="button" key={iso} className={iso === value ? 'plan-day-selected' : isToday ? 'plan-day-today' : ''} aria-label={dateFormat.format(date(iso))} aria-pressed={iso === value} disabled={!!startError} title={startError || undefined} aria-describedby="plan-start-date-help" onClick={() => { if (!budgetStartDateError(iso)) { onApply(iso); onClose(); } }}>{day}</button>;
       })}
     </div>
     <button type="button" className="plan-dialog-cancel" onClick={onClose}>Cancel</button>
@@ -127,11 +129,12 @@ export default function BudgetPlanEditor({ editor, accounts, loading, notice, sa
   const budget = cents(editor.budget) || 0;
   const allocated = editor.categories.reduce((sum, category) => sum + (cents(category.allocation) || 0), 0);
   const left = budget - allocated;
-  const validationError = allocationError(cents(editor.budget), editor.categories.map(category => cents(category.allocation)));
+  const startError = planStartError(editor);
+  const validationError = startError || allocationError(cents(editor.budget), editor.categories.map(category => cents(category.allocation)));
   const saveError = planError || (amountEdit ? 'Apply or cancel your amount edit before saving.' : validationError);
   const disabled = !!amountEdit || !!validationError || loading || saving || saveBlocked || !!accountError;
   const selectedDate = date(editor.start);
-  const titles = { create: 'Create your monthly plan', edit: 'Edit your monthly plan' };
+  const titles = { create: 'Create your monthly plan', edit: 'Edit your monthly plan', schedule: 'Schedule a future budget' };
   function updateCategory(category: DraftCategory) { onChange({ categories: editor.categories.map(c => c.id === category.id ? category : c) }); }
   function applyPreview(next: PlanEditorState) {
     onChange({ budget: next.budget, categories: next.categories });
@@ -161,8 +164,9 @@ export default function BudgetPlanEditor({ editor, accounts, loading, notice, sa
             <p>Your spending limit is independent of income. You can plan before connecting an account.</p>
           </section>
           <section className="plan-panel plan-budget-card plan-budget-amount-card"><div><h2>Budget amount</h2><p>Your spending limit for this month. This does not change or estimate your income.</p></div><PlanAmountInput value={editor.budget} label="Budget amount" target={{}} {...amountInputProps} />{amountPreview({})}</section>
+          <section className="plan-panel plan-repeat-card"><label><input type="checkbox" checked={editor.autoRepeat !== false} onChange={event => onChange({ autoRepeat: event.target.checked })} /><span><strong>Automatically repeat this budget each month</strong><small>Reuse these amounts, categories and accounts. Each period calculates its own spending. A scheduled plan takes over on its start date.</small></span></label></section>
           <section className="plan-categories" aria-labelledby="plan-categories-title">
-            <header className="plan-section-heading"><div><h2 id="plan-categories-title">Standard categories</h2><p>Expand a category to manage its expenses.</p></div><button type="button" className="plan-text-button" disabled={!previousPlan || !!amountEdit} aria-describedby="plan-copy-note" title={!previousPlan ? 'No saved plan is available to copy' : 'Copy the spending limit, categories and expense amounts from your saved plan'} onClick={() => previousPlan && onChange({ budget: String(previousPlan.budget / 100), categories: previousPlan.categories.map(c => ({ ...c, allocation: String(c.allocation / 100), targets: c.targets ?? (c.subcategory ? [{ name: c.subcategory, cents: c.allocation }] : []) })) })}>Restore saved amounts</button></header><p id="plan-copy-note" className="plan-copy-note">{previousPlan ? 'Copies the spending limit, categories and expense amounts from your saved plan into this draft.' : 'Save your first plan to reuse its spending limit, categories and expense amounts.'}</p>
+            <header className="plan-section-heading"><div><h2 id="plan-categories-title">Standard categories</h2><p>Expand a category to manage its expenses.</p></div><button type="button" className="plan-text-button" disabled={!previousPlan || !!amountEdit} aria-describedby="plan-copy-note" title={!previousPlan ? 'No saved plan is available to copy' : 'Copy the spending limit, categories and expense amounts from your saved plan'} onClick={() => previousPlan && onChange({ budget: String(previousPlan.budget / 100), autoRepeat: previousPlan.autoRepeat !== false, categories: previousPlan.categories.map(c => ({ ...c, allocation: String(c.allocation / 100), targets: c.targets ?? (c.subcategory ? [{ name: c.subcategory, cents: c.allocation }] : []) })) })}>Restore saved amounts</button></header><p id="plan-copy-note" className="plan-copy-note">{previousPlan ? 'Copies the spending limit, categories and expense amounts from your saved plan into this draft.' : 'Save your first plan to reuse its spending limit, categories and expense amounts.'}</p>
             <BudgetCategoryOrder key={editor.categories.map(c => c.id).join(',')} categories={editor.categories} onApply={ordered => onChange({ categories: ordered.map(item => editor.categories.find(c => c.id === item.id)!) })} />
             {editor.categories.length === 0 && <p className="plan-categories-empty">Add categories to start assigning your budget.</p>}
             {editor.categories.map(category => {
@@ -179,7 +183,7 @@ export default function BudgetPlanEditor({ editor, accounts, loading, notice, sa
         </div>
         <aside className="plan-editor-aside" aria-labelledby="plan-glance-title" tabIndex={0}><section className={`plan-panel plan-glance${left < 0 ? ' plan-overallocated' : ''}`} aria-labelledby="plan-glance-title"><h2 id="plan-glance-title">Your plan at a glance</h2><div className="plan-unassigned" aria-live="polite"><span>LEFT TO ASSIGN</span><strong>{money(left)}</strong><p>{left < 0 ? `Reduce allocations by ${money(-left)}.` : budget <= 0 ? 'Set your spending limit to get started.' : left === 0 ? 'Every dollar is assigned.' : 'Assign this amount to your categories.'}</p></div><div className="plan-glance-totals"><p><span>Budget amount</span><strong>{money(budget)}</strong></p><p><span>Planned spending</span><strong>{money(allocated)}</strong></p></div></section><p className="plan-guidance">Category totals include their expenses. Add categories to make this plan your own.</p></aside>
       </div>
-      <footer className="plan-panel plan-save-footer"><div><p>Changes apply to {monthFormat.format(selectedDate)}</p><small>Your recorded transactions stay as they are.</small>{saveError && <p id="plan-save-error" className="plan-error" role="alert">{saveError}</p>}</div><button type="button" onClick={onCancel}>Cancel</button><button type="button" disabled={saving || draftBlocked || !!amountEdit} onClick={onSaveDraft}>Save draft</button><button type="submit" className="plan-primary" disabled={disabled} aria-describedby={saveError ? 'plan-save-error' : undefined}>{saving ? 'Saving…' : editor.mode === 'edit' ? 'Save changes' : 'Create budget'}</button></footer>
+      <footer className="plan-panel plan-save-footer"><div><p>Changes apply to {monthFormat.format(selectedDate)}</p><small>Your recorded transactions stay as they are.</small>{saveError && <p id="plan-save-error" className="plan-error" role="alert">{saveError}</p>}</div><button type="button" onClick={onCancel}>Cancel</button><button type="button" disabled={saving || draftBlocked || !!amountEdit} onClick={onSaveDraft}>Save draft</button><button type="submit" className="plan-primary" disabled={disabled} aria-describedby={saveError ? 'plan-save-error' : undefined}>{saving ? 'Saving…' : editor.mode === 'edit' ? 'Save changes' : editor.mode === 'schedule' ? 'Schedule budget' : 'Create budget'}</button></footer>
     </form>
     {overlay === 'date' && <StartDateEditor value={editor.start} onApply={start => onChange({ start })} onClose={() => setOverlay(null)} />}
     {overlay === 'catalogue' && <Catalogue categories={editor.categories} onChange={categories => onChange({ categories })} focusCategory={focusCategory} onClose={() => setOverlay(null)} />}

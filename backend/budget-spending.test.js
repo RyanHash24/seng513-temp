@@ -38,6 +38,16 @@ test('card and checking purchases consume the same budget; refunds restore it', 
   assert.throws(() => spendingEntry({ spendingCents: '9007199254740992' }));
 });
 
+test('Plaid wages normalize to income for chequing and credit accounts', () => {
+  for (const accountType of ['credit_card', 'chequing']) {
+    const fields = transactionFields({ amount: -1200, transaction_id: 'payday', iso_currency_code: 'CAD',
+      date: '2026-11-22', personal_finance_category: { primary: 'INCOME', detailed: 'INCOME_WAGES' } },
+      { currency: 'CAD', account_type: accountType });
+    assert.equal(fields.kind, 'income');
+    assert.equal(Number(fields.amount), 1200);
+  }
+});
+
 test('budget spending against PostgreSQL', { skip: !process.env.BUDGET_SPENDING_TEST_DATABASE }, async t => {
   const database = process.env.BUDGET_SPENDING_TEST_DATABASE;
   assert.match(database, /^finclear_budget_test_[a-z0-9_]+$/);
@@ -92,6 +102,12 @@ test('budget spending against PostgreSQL', { skip: !process.env.BUDGET_SPENDING_
     assert.equal(result.spent, 75060);
     assert.equal(result.entries.length, 63);
     assert.equal(result.entries.find(entry => entry.id === shoes).amount, 50000);
+  });
+  await t.test('an additional paycheck cannot reduce spending or become a refund', async () => {
+    const before = await data('2026-11-19');
+    const id = await add(checking, 4200, '2026-11-24', 'income', 'posted', 'INCOME_WAGES');
+    assert.deepEqual(await data('2026-11-19'), before);
+    await pool.query('DELETE FROM transactions WHERE id=$1', [id]);
   });
   await t.test('moving start from the 19th to the 20th removes exactly the $500 shoes purchase', async () => {
     const before = await data('2026-11-19'), after = await data('2026-11-20');

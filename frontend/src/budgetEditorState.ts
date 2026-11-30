@@ -1,8 +1,11 @@
-import type { BudgetCategory, Target } from './budgetState';
+import { currentDay, type BudgetCategory, type Target } from './budgetState.ts';
+import { budgetStartDateError } from './budgetCycle.ts';
 
 export type DraftCategory = Omit<BudgetCategory, 'allocation'> & { allocation: string };
 export type PlanEditorState = {
-  mode: 'create' | 'edit';
+  mode: 'create' | 'edit' | 'schedule';
+  autoRepeat?: boolean;
+  target?: { id: string; start: string; end?: string };
   start: string;
   budget: string;
   categories: DraftCategory[];
@@ -97,4 +100,10 @@ export function setExpenseAmount(category: DraftCategory, name: string, cents: n
   const total = targets.reduce((sum, target) => sum + BigInt(target.cents), 0n);
   if (total > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('These expense amounts are too large.');
   return { ...category, targets, allocation: draftDollars(Number(total)) };
+}
+
+export function planStartError(editor: PlanEditorState, today = currentDay()) {
+  if (editor.mode === 'schedule' && editor.start <= today) return 'Choose a future start date to schedule a budget.';
+  if (editor.target?.start === editor.start && editor.target.end && editor.target.end >= today) return '';
+  return budgetStartDateError(editor.start, today);
 }

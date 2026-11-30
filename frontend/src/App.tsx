@@ -488,7 +488,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
   const [page, setPage] = useState<Page>("dashboard");
   const [plansOrigin, setPlansOrigin] = useState<Exclude<Page, "plans">>("settings");
   const [createBudgetOnOpen, setCreateBudgetOnOpen] = useState(false);
-  const [budgetEditorMode, setBudgetEditorMode] = useState<"create" | "edit" | null>(null);
+  const [budgetEditorMode, setBudgetEditorMode] = useState<"create" | "edit" | "schedule" | null>(null);
   const [connectAccountOnOpen, setConnectAccountOnOpen] = useState(false);
   const savedAccounts = useSavedAccounts();
   const savedBudget = useBudgetPlan(user.id, page === "dashboard" || page === "budgets");
@@ -692,7 +692,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
 
             {page === "budgets" && budgetEditorMode && <>
               <span className="fc-desktop-crumb" aria-hidden="true">/</span>
-              <span className="fc-desktop-crumb">{budgetEditorMode === "edit" ? "Edit plan" : "Create plan"}</span>
+              <span className="fc-desktop-crumb">{budgetEditorMode === "edit" ? "Edit plan" : budgetEditorMode === "schedule" ? "Schedule plan" : "Create plan"}</span>
             </>}
 
             <strong className="fc-mobile-crumb" aria-current="page">

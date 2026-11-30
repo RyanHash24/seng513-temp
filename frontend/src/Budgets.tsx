@@ -1,5 +1,4 @@
 import { requestError } from './requestError';
-import BudgetLoadError from "./BudgetLoadError";
 import BudgetCategoryOrder from './BudgetCategoryOrder';
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { SavedBudget, BudgetVersion } from "./useBudgetPlan";
@@ -7,12 +6,13 @@ import type { useSavedAccounts } from "./useSavedAccounts";
 import { useBudgetSpending } from "./useBudgetSpending";
 import { currentDay, type BudgetPlan as Plan, type BudgetCategory as Category, type Target } from "./budgetState";
 import BudgetEmptyState from "./BudgetEmptyState";
+import BudgetLoadError from "./BudgetLoadError";
 import BudgetScheduledState from "./BudgetScheduledState";
-import { getBudgetCycle as getCycle } from "./budgetCycle";
+import { getPlanCycle, getBudgetCycle as getCycle } from "./budgetCycle";
 import BudgetPlanEditor from "./BudgetPlanEditor";
 import BudgetSpendingCategories from "./BudgetSpendingCategories";
 import { spendingInCycle, type BudgetSpendingEntry as SpendingEntry } from "./budgetSpendingData";
-import { allocationError, scaleTargets, type PlanEditorState } from "./budgetEditorState";
+import { allocationError, planStartError, scaleTargets, type PlanEditorState } from "./budgetEditorState";
 import "./Budgets.css";
 
 import BudgetHistory from './BudgetHistory';
@@ -312,6 +312,23 @@ function SpendingChart({ entries }: { entries: SpendingEntry[] }) {
   );
 }
 
+function CancelScheduledBudget({ plan, busy, error, onKeep, onConfirm }: {
+  plan: Plan; busy: boolean; error: string; onKeep: () => void; onConfirm: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+  return <dialog ref={dialog} className="budget-cancel-schedule" aria-label="Cancel scheduled budget" onCancel={event => { event.preventDefault(); if (!busy) onKeep(); }}>
+    <h3>Cancel this scheduled budget?</h3><p>{getPlanCycle(plan).label}. Your current budget stays in place. If auto-repeat is on, it continues.</p>
+    <button type="button" disabled={busy} onClick={onKeep}>Keep scheduled budget</button>
+    <button type="button" disabled={busy} onClick={onConfirm}>{busy ? 'Cancelling…' : 'Confirm cancellation'}</button>
+    {error && <p role="alert">{error}</p>}
+  </dialog>;
+}
+
 type Editor = PlanEditorState & { base: BudgetVersion; imported: boolean; draftId?: string };
 
 export default function Budgets({ userId, savedBudget, savedAccounts, canDownloadReports, onViewPlans, initialCreate = false, onConnectAccount, onEditorModeChange }: {
@@ -333,10 +350,11 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
   const [editor, setEditor] = useState<Editor | null>(() => initialCreate && snapshot && !plan && !legacy && !snapshot.draft
     ? { mode: 'create', start: today, budget: '', categories: [], accountIds: connectedIds, base: { revision: snapshot.revision, environment: snapshot.environment }, imported: false } : null);
   const [planError, setPlanError] = useState("");
+  const [cancelPlan, setCancelPlan] = useState<Plan | null>(null);
 
   useEffect(() => { onEditorModeChange?.(editor?.mode ?? null); }, [editor?.mode, onEditorModeChange]);
 
-  const cycle = plan ? getCycle(plan.start) : null;
+  const cycle = plan ? getPlanCycle(plan) : null;
   const selectedIds = plan?.accountIds ?? connectedIds;
   const hasUnavailableAccount = selectedIds.some((id) => !connectedIds.includes(id));
   const spending = useBudgetSpending(status?.environment, selectedIds,
@@ -348,13 +366,18 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
   const extraNames = [...new Set(entries.map(entry => entry.name))].filter(name => !plan?.categories.some(category => category.name.toLowerCase() === name.toLowerCase()));
   const displayCategories = [...(plan?.categories ?? []), ...extraNames.map((name, index) => ({ id: -index - 1, name, allocation: 0 }))];
 
-  function openEditor(mode: Editor["mode"], imported = false) {
+  function openEditor(mode: Editor["mode"], imported = false, selected = plan) {
     if (!snapshot) return;
-    const existing = imported ? legacy : mode === "edit" ? plan : null;
+    const existing = imported ? legacy : mode === 'edit' || mode === 'schedule' ? selected : null;
+    const target = mode === 'edit' && selected?.id ? { id: selected.id, start: selected.start, end: selected.end } : undefined;
+    const last = snapshot.scheduledPlans.at(-1);
+    const nextStart = last?.end ? new Date(Date.parse(last.end) + 86400000).toISOString().slice(0, 10)
+      : cycle ? cycle.nextStart.toISOString().slice(0, 10) : new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10);
 
     setEditor({
       mode, base: { revision: snapshot.revision, environment: snapshot.environment }, imported,
-      start: existing?.start ?? today,
+      start: mode === 'schedule' ? nextStart : target?.start ?? existing?.start ?? today,
+      target, autoRepeat: selected?.autoRepeat !== false,
       budget: existing ? String(existing.budget / 100) : "",
       accountIds: existing?.accountIds ?? connectedIds,
       categories: existing?.categories.map((category) => ({
@@ -387,18 +410,18 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
           : [],
       };
     });
-    const error = allocationError(budget, categories.map(category => category.allocation));
+    const error = planStartError(editor) || allocationError(budget, categories.map(category => category.allocation));
     if (!editor.start || error || loading) {
       setPlanError(error || "Enter a valid start date and wait for your accounts to finish loading.");
       return;
     }
 
     const accountIds = editor.accountIds;
-    const nextPlan: Plan = { start: editor.start, budget, categories, accountIds };
+    const nextPlan: Plan = { start: editor.start, budget, categories, accountIds, autoRepeat: editor.autoRepeat !== false };
     savingRef.current = true;
     setSaving(true);
     try {
-      await savedBudget.save(nextPlan, editor.base, editor.imported, editor.draftId);
+      await savedBudget.save(nextPlan, editor.base, editor.imported, editor.draftId, editor.mode, editor.target);
       setEditor(null);
       setPlanError("");
     } catch (cause) {
@@ -411,6 +434,8 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
 
   async function changeDraft(discard = false) {
     if (!snapshot || savingRef.current) return;
+    const startError = !discard && editor ? planStartError(editor) : '';
+    if (startError) { setPlanError(startError); return; }
     savingRef.current = true;
     setSaving(true);
     try {
@@ -422,7 +447,8 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
     finally { setSaving(false); savingRef.current = false; }
   }
   const retryNotice = savedBudget.error && <BudgetLoadError error={savedBudget.error} onRetry={savedBudget.reload} loading={savedBudget.refreshing} />;
-  if (!snapshot) return <div className="budgets-page">{retryNotice || <p role="status">Loading your budget…</p>}</div>;
+  const budgetLoadHeading = <header className="budget-empty-heading"><h1>Your monthly budget</h1><p>Your spending plan and category allocations.</p></header>;
+  if (!snapshot) return <div className="budgets-page">{budgetLoadHeading}{retryNotice || <p role="status">Loading your budget…</p>}</div>;
 
   const stale = editor && (editor.base.revision !== snapshot.revision || editor.base.environment !== snapshot.environment || (editor.draftId && editor.draftId !== snapshot.draft?.id));
   const missingIds = editor?.accountIds.filter(id => !budgetAccounts.some(account => account.id === id)) ?? [];
@@ -444,13 +470,13 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
   if (editor) return <BudgetPlanEditor notice={editorNotice}
     saving={saving} saveBlocked={!!stale || missingIds.length > 0} editor={editor} accounts={budgetAccounts} loading={loading}
     accountError={status?.configured === false && editor.accountIds.length === 0 ? '' : error}
-    planError={planError} cycleLabel={getCycle(editor.start).label} previousPlan={plan}
-    onSaveDraft={() => void changeDraft()} draftBlocked={!!stale || (!!snapshot.draft && !editor.draftId)}
+    planError={planError} cycleLabel={editor.target?.start === editor.start && editor.target.end ? getPlanCycle({ start: editor.start, end: editor.target.end } as Plan).label : getCycle(editor.start, editor.start).label} previousPlan={snapshot.scheduledPlans.find(item => item.id === editor.target?.id) ?? plan ?? snapshot.previousPlan}
+    onSaveDraft={() => void changeDraft()} draftBlocked={!!stale || !!planStartError(editor) || (!!snapshot.draft && !editor.draftId)}
     onChange={updateEditor} onSave={savePlan} onCancel={() => setEditor(null)}
     onConnectAccount={onConnectAccount} onRetry={reload}
   />;
 
-  if (retryNotice) return <div className="budgets-page">{retryNotice}</div>;
+  if (retryNotice) return <div className="budgets-page">{budgetLoadHeading}{retryNotice}</div>;
   const draft = snapshot.draft;
   const draftNotice = draft && <section className="budget-panel budget-draft-notice" aria-label="Saved budget draft">
     <h3>Saved budget draft</h3>
@@ -468,11 +494,24 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
     <button type="button" className="budget-report-button" disabled={loading} onClick={() => openEditor('create', true)}>Review and import plan</button>
   </section></div>;
 
-  const report = <><MonthlyBudgetReport userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />
-    {plan && <BudgetHistory userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />}</>;
-  if (!plan) return <BudgetEmptyState onCreatePlan={() => openEditor('create')} loadError={error} onRetry={reload} loading={loading}>{draftNotice}{report}</BudgetEmptyState>;
+  const futurePlans = <section className="budget-panel budget-upcoming" aria-label="Scheduled budgets">
+    <header><h3>Upcoming budgets</h3><button type="button" onClick={() => openEditor('schedule')}>Schedule a future budget</button></header>
+    <p>{plan?.autoRepeat !== false ? 'A scheduled plan takes over at the start of a matching monthly cycle.' : 'Your current plan ends with this period unless you enable auto-repeat.'}</p>
+    {snapshot.scheduledPlans.filter(item => item.id !== (cycle?.scheduled ? plan?.id : undefined)).map(item => <article key={item.id}>
+      <strong>{getPlanCycle(item).label}</strong><p>{money(item.budget)} · {item.autoRepeat ? 'Repeats monthly' : 'One period'}</p>
+      <button type="button" onClick={() => openEditor('edit', false, item)}>Edit scheduled plan</button>
+      <button type="button" disabled={saving} onClick={() => setCancelPlan(item)}>Cancel scheduled plan</button>
+    </article>)}
+    {cancelPlan && <CancelScheduledBudget plan={cancelPlan} busy={saving} error={planError} onKeep={() => setCancelPlan(null)} onConfirm={async () => {
+      setSaving(true); try { await savedBudget.cancelScheduled(cancelPlan, snapshot); setCancelPlan(null); setPlanError(''); }
+      catch (cause) { setPlanError(requestError(cause, 'Unable to cancel your scheduled budget.')); } finally { setSaving(false); }
+    }} />}
+  </section>;
+  const report = <>{futurePlans}<MonthlyBudgetReport userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />
+    {snapshot.hasHistory && <BudgetHistory userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />}</>;
+  if (!plan) return <BudgetEmptyState completed={snapshot.hasHistory} onCreatePlan={() => openEditor('create')} loadError={error} onRetry={reload} loading={loading}>{draftNotice}{report}</BudgetEmptyState>;
 
-  if (cycle?.scheduled) return <BudgetScheduledState plan={plan} onEdit={() => openEditor("edit")}>{draftNotice}{report}</BudgetScheduledState>;
+  if (cycle?.scheduled) return <BudgetScheduledState plan={plan} onEdit={() => openEditor("edit")} onCancel={() => setCancelPlan(plan)}>{draftNotice}{report}</BudgetScheduledState>;
 
   return (
     <div className="budgets-page">
@@ -491,13 +530,14 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
       </header>
 
       {draftNotice}
+      <section className="budget-panel budget-plan-summary">
+        <div className="budget-summary-heading"><h3>Spending this cycle</h3></div>
       {error || spending.error ? <BudgetLoadError error={error || spending.error} loading={loading || spending.loading} onRetry={() => { reload(); spending.reload(); }} />
-        : loading || spending.loading ? <section className="budget-panel" role="status">Loading your budget spending…</section>
+        : loading || spending.loading ? <p className="budget-plan-note" role="status">Loading your budget spending…</p>
         : plan && cycle ? (
         <>
-          <section className="budget-panel budget-plan-summary">
-            <h3>{cycle.scheduled ? "Plan scheduled" : "Spending this cycle"}</h3>
-            <p className="budget-plan-note">{cycle.label}</p>
+            <p className="budget-plan-note">{plan.autoRepeat !== false ? 'Auto-repeat is on · This plan continues each month until another scheduled plan starts.' : 'One period · Auto-repeat is off.'}</p>
+            <p className="budget-plan-note">{cycle.label}{cycle.dayNumber !== null && <> · Day {cycle.dayNumber} of {cycle.cycleDays}</>}</p>
             {allocationError(plan.budget, plan.categories.map(category => category.allocation)) &&
               <p className="budget-plan-error" role="status">{allocationError(plan.budget, plan.categories.map(category => category.allocation))} Open Edit plan to finish your allocations.</p>}
             {hasUnavailableAccount && (
@@ -512,12 +552,14 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
               <p><strong>{money(Math.abs(plan.budget - spent))}</strong><span>{spent > plan.budget ? "over budget" : "remaining"}</span></p>
               {!cycle.scheduled && <span>{cycle.daysLeft} {cycle.daysLeft === 1 ? 'day' : 'days'} until the next cycle</span>}
             </div>
-          </section>
+        </>
+      ) : null}
+      </section>
 
-          <div className="budget-plan-columns">
+      {!error && !spending.error && !loading && !spending.loading && plan && cycle && <div className="budget-plan-columns">
             <div>{extraNames.length > 0 && <p className="budget-plan-note">Spending in {extraNames.join(', ')} is included in your total. Add {extraNames.length === 1 ? 'this category' : 'these categories'} in Edit plan to assign a limit.</p>}<BudgetSpendingCategories categories={displayCategories} entries={entries} accounts={accounts}
               orderControl={plan.categories.length > 1 && <BudgetCategoryOrder key={snapshot.revision} categories={plan.categories} onApply={async categories => {
-                await savedBudget.save({ ...plan, categories }, snapshot, false);
+                await savedBudget.save({ ...plan, categories }, snapshot, false, undefined, 'edit', { id: plan.id!, start: plan.start, end: plan.end });
               }} />} /></div>
 
             <div className="budget-plan-stack">
@@ -525,17 +567,7 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
 
               {report}
             </div>
-          </div>
-        </>
-      ) : (
-        <section className="budget-panel">
-          <h3>No monthly plan yet</h3>
-          <p className="budget-plan-note">Create a monthly plan to set your spending budget.</p>
-          <button type="button" className="budget-report-button" onClick={() => openEditor("create")}>
-            Create monthly plan
-          </button>
-        </section>
-      )}
+          </div>}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import type { ActivityTransaction } from './activityData';
 import type { LinkedAccount } from './plaid';
 import type { BudgetPlan } from './budgetState';
-import { getBudgetCycle } from './budgetCycle.ts';
+import { getPlanCycle } from './budgetCycle.ts';
 import { spendingInCycle, type BudgetSpendingEntry } from './budgetSpendingData.ts';
 
 // Compose the same account selection and cycle rules used by Budget.
@@ -11,7 +11,7 @@ export function overviewBudgetContext(plan: BudgetPlan | null, accounts: LinkedA
   const connectedIds = eligible.filter(account => account.connectionStatus === 'connected').map(account => account.id);
   const selectedIds = plan?.accountIds ?? connectedIds;
   return {
-    cycle: plan ? getBudgetCycle(plan.start, today) : null,
+    cycle: plan ? getPlanCycle(plan, today) : null,
     selectedIds,
     availableIds: selectedIds.filter(id => eligible.some(account => account.id === id)),
     hasUnavailableAccount: selectedIds.some(id => !connectedIds.includes(id)),

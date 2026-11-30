@@ -1,4 +1,5 @@
 const path = require('node:path');
+const { activePlan, scheduleFromRow, periodAt, firstPeriod } = require('./budget-schedule');
 const { PDFDocument } = require('pdfkit');
 const { spendingCategory, readBudgetSpending, validDate } = require('./budget-spending');
 
@@ -32,14 +33,17 @@ function cycleAt(anchor, day) {
 }
 
 async function readReportBudget(pool, userId, environment, range, timeZone = 'UTC') {
-  const { rows: [plan] } = await pool.query(`SELECT to_char(starts_on,'YYYY-MM-DD') AS start,
+  const { rows: [saved] } = await pool.query(`SELECT user_id, schedule_state, to_char(starts_on,'YYYY-MM-DD') AS start,
     limit_cents AS budget, categories, account_ids AS "accountIds",
     to_char(LEAST((now() AT TIME ZONE $4)::date, $3::date - 1),'YYYY-MM-DD') AS "asOf"
     FROM monthly_budget_plans WHERE user_id=$1 AND environment=$2
     AND saved_at < ($3::date::timestamp AT TIME ZONE $4) ORDER BY revision DESC LIMIT 1`,
     [userId, environment, range.end, timeZone]);
-  if (!plan) return null;
-  const cycle = cycleAt(plan.start, plan.asOf);
+  if (!saved) return null;
+  const selected = Array.isArray(saved.schedule_state) ? activePlan(scheduleFromRow(saved), saved.asOf) : null;
+  if (Array.isArray(saved.schedule_state) && !selected) return null;
+  const plan = selected ? { ...selected, asOf: saved.asOf } : saved;
+  const cycle = selected ? { start: selected.start, end: selected.end } : cycleAt(plan.start, plan.asOf);
   if (!cycle) return null;
   const { entries, spent, ledger = [] } = plan.accountIds.length
     ? await readBudgetSpending(pool, userId, environment, { accountIds: plan.accountIds, start: cycle.start, end: plan.asOf }, range.closed === true)
@@ -64,6 +68,28 @@ function historyDay(timeZone) {
 // Revisions arrive newest first. A cycle belongs to the revision that was in
 // effect when it closed, even if the user later changes the anniversary or limit.
 function completedCycles(revisions, before, limit = 12) {
+  if (revisions.some(row => Array.isArray(row.schedule_state))) {
+    const candidates = new Map();
+    for (const revision of revisions) {
+      const schedule = scheduleFromRow(revision);
+      const ordered = [...schedule].sort((a, b) => a.start.localeCompare(b.start));
+      for (let i = 0; i < ordered.length; i++) {
+        const plan = ordered[i];
+        let cycle = firstPeriod(plan);
+        for (let n = 0; n < 2400 && cycle && cycle.end < before && (!ordered[i + 1] || cycle.end < ordered[i + 1].start); n++) {
+          candidates.set(cycle.end, cycle);
+          if (!plan.autoRepeat) break;
+          cycle = periodAt(plan, shiftDay(cycle.end, 1));
+        }
+      }
+    }
+    return [...candidates.values()].filter(cycle => {
+      const closing = revisions.find(row => row.savedDay <= cycle.end);
+      if (!closing) return false;
+      const plan = activePlan(scheduleFromRow(closing), cycle.end);
+      return plan?.start === cycle.start && plan.end === cycle.end;
+    }).sort((a, b) => b.end.localeCompare(a.end)).slice(0, limit);
+  }
   const cycles = [];
   let upper = shiftDay(before, -1);
   for (const revision of revisions) {
@@ -88,7 +114,7 @@ function budgetHistoryHandler(pool, environment) {
     const before = req.query.before ?? today;
     if (!today || !validDate(before) || before > today || before < '0001-01-02') return res.status(400).json({ error: 'Invalid history date or time zone.' });
     try {
-      const { rows } = await pool.query(`SELECT to_char(starts_on,'YYYY-MM-DD') AS start,
+      const { rows } = await pool.query(`SELECT user_id, schedule_state, limit_cents, categories, account_ids, to_char(starts_on,'YYYY-MM-DD') AS start,
         to_char(saved_at AT TIME ZONE $3,'YYYY-MM-DD') AS "savedDay"
         FROM monthly_budget_plans WHERE user_id=$1 AND environment=$2
         AND saved_at < ($4::date::timestamp AT TIME ZONE $3) ORDER BY revision DESC`,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allocationError, moveExpenseIncrease, parsePlanAmount, previewPlanAmount, scaleTargets, setExpenseAmount, type PlanEditorState } from '../src/budgetEditorState.ts';
+import { allocationError, moveExpenseIncrease, parsePlanAmount, planStartError, previewPlanAmount, scaleTargets, setExpenseAmount, type PlanEditorState } from '../src/budgetEditorState.ts';
 
 test('a plan can only save when allocations match the spending limit to the cent', () => {
   assert.match(allocationError(360000, [355000]), /remaining \$50\.00/);
@@ -29,6 +29,13 @@ test('resizing a category preserves its proportions and accounts for every cent'
   const updated = scaleTargets([{ name: 'A', cents: 100 }, { name: 'B', cents: 100 }, { name: 'C', cents: 100 }], 100);
   assert.deepEqual(updated.map(target => target.cents), [34, 33, 33]);
   assert.equal(updated.reduce((total, target) => total + target.cents, 0), 100);
+});
+
+test('editing accepts the selected recurring period and scheduling requires a future date', () => {
+  const editor = { mode: 'edit' as const, start: '2027-02-28', target: { id: 'period', start: '2027-02-28', end: '2027-03-30' }, budget: '100', categories: [], accountIds: [] };
+  assert.equal(planStartError(editor, '2027-03-29'), '');
+  assert.equal(planStartError({ ...editor, start: '2027-03-01' }, '2027-03-29'), '');
+  assert.match(planStartError({ ...editor, mode: 'schedule', start: '2027-03-29' }, '2027-03-29'), /future/);
 });
 
 const transferPlan: PlanEditorState = { mode: 'edit', start: '2026-11-29', budget: '2000', accountIds: ['checking'],

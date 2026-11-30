@@ -39,6 +39,8 @@
 
 .budget-plan-heading > div { min-width: 0; }
 .budget-plan-heading h1 { text-wrap: balance; }
+.budget-summary-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 12px; }
+.budget-empty-heading-actions { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
 .budget-plan-balance { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; margin-top: 16px; }
 .budget-plan-balance p { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
 .budget-plan-balance strong { font-size: 22px; line-height: 1.4; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -344,3 +346,13 @@
 
 .budget-category-panel-heading .budget-order { flex: 1 0 100%; margin: 0; }
 .budget-category-panel-heading .budget-order-open { margin: 0; }
+
+.budget-upcoming { margin-bottom: 20px; }
+.budget-upcoming > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.budget-upcoming > p, .budget-upcoming article p { margin-top: 8px; color: var(--budget-muted); font-size: 13px; line-height: 20px; }
+.budget-upcoming article { border-top: 1px solid var(--budget-border); margin-top: 20px; padding-top: 16px; }
+.budget-upcoming article > button { margin: 12px 8px 0 0; }
+.budget-cancel-schedule { position: fixed; inset: 0; z-index: 30; width: min(480px, calc(100vw - 32px)); margin: auto; padding: 24px; background: var(--budget-surface); color: var(--budget-text); border: 1px solid var(--budget-border); border-radius: 12px;  }
+.budget-cancel-schedule p { margin-block: 16px; line-height: 1.6; }
+
+.budget-cancel-schedule::backdrop { background: rgb(0 0 0 / 55%); }

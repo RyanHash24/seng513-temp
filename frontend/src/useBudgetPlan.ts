@@ -5,17 +5,17 @@ import type { PlanEditorState } from './budgetEditorState';
 import type { PlaidEnvironment } from './plaid';
 
 export type BudgetVersion = { revision: number; environment: PlaidEnvironment };
-type Snapshot = BudgetVersion & { plan: BudgetPlan | null; draft?: { id: string; baseRevision: number; savedAt: string; editor: PlanEditorState & { imported: boolean } } };
+type Snapshot = BudgetVersion & { plan: BudgetPlan | null; scheduledPlans: BudgetPlan[]; hasHistory: boolean; previousPlan: BudgetPlan | null; draft?: { id: string; baseRevision: number; savedAt: string; editor: PlanEditorState & { imported: boolean } } };
 
 async function requestPlan(userId: string, options: RequestInit = {}, path = ''): Promise<Snapshot> {
-  const response = await fetch('/api/budget-plan' + path, {
+  const response = await fetch('/api/budget-plan' + path + (!options.body ? '?' + new URLSearchParams({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) : ''), {
     ...options, cache: 'no-store', credentials: 'same-origin',
     headers: { Accept: 'application/json', 'X-FinClear-User': userId,
       ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data || !['sandbox', 'production'].includes(data.environment) ||
-    !Number.isSafeInteger(data.revision) || (data.revision === 0 ? data.plan !== null : !data.plan))
+    !Number.isSafeInteger(data.revision) || !Array.isArray(data.scheduledPlans))
     throw Object.assign(new Error(data?.error || 'Your budget could not be confirmed. Please try again.'), { status: response.status });
   // Older saved replacement drafts now continue through the standard edit flow.
   if (data.draft?.editor?.mode === 'replace') data.draft.editor.mode = 'edit';
@@ -75,11 +75,12 @@ export function useBudgetPlan(userId: string, visible: boolean) {
     };
   }, [accept, attempt, userId, visible]);
 
-  async function save(plan: BudgetPlan, base: BudgetVersion, imported: boolean, draftId?: string) {
+  async function save(plan: BudgetPlan, base: BudgetVersion, imported: boolean, draftId?: string, operation: PlanEditorState['mode'] = 'edit', target?: PlanEditorState['target']) {
     let next: Snapshot;
     try {
       next = await requestPlan(userId, { method: 'PUT', body: JSON.stringify({
-        environment: base.environment, revision: base.revision, plan, draftId,
+        environment: base.environment, revision: base.revision, plan, draftId, operation, target,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }) });
     } catch (cause) {
       reload();
@@ -99,11 +100,19 @@ export function useBudgetPlan(userId: string, visible: boolean) {
   async function writeDraft(base: BudgetVersion, draftId: string | null, editor?: PlanEditorState & { imported: boolean }) {
     try {
       const result = await requestPlan(userId, { method: editor ? 'PUT' : 'DELETE',
-        body: JSON.stringify({ environment: base.environment, revision: base.revision, draftId, editor }) }, '/draft');
+        body: JSON.stringify({ environment: base.environment, revision: base.revision, draftId, editor,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }, '/draft');
       mutation.current++;
       accept(result);
     } finally { reload(); }
   }
-  return { snapshot, legacy, error, refreshing, reload, save, writeDraft };
+  async function cancelScheduled(plan: BudgetPlan, base: BudgetVersion) {
+    const result = await requestPlan(userId, { method: 'PUT', body: JSON.stringify({
+      ...base, operation: 'cancel', target: { id: plan.id, start: plan.start },
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }) });
+    mutation.current++; accept(result);
+  }
+  return { snapshot, legacy, error, refreshing, reload, save, writeDraft, cancelScheduled };
 }
 export type SavedBudget = ReturnType<typeof useBudgetPlan>;

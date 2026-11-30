@@ -148,6 +148,11 @@
 }
 
 
+.plan-repeat-card { padding: 20px 24px; }
+.plan-repeat-card label { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+.plan-repeat-card input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--budget-green); margin-top: 2px; }
+.plan-repeat-card strong { display: block; font-size: 14px; line-height: 22px; }
+.plan-repeat-card small { display: block; margin-top: 6px; color: var(--budget-muted); font-size: 12px; line-height: 18px; }
 @media (prefers-reduced-motion: reduce) {
   .plan-category-collapse, .plan-icon-button[aria-expanded] img { transition: none; }
 }
