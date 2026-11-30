@@ -1,3 +1,5 @@
+import { requestError } from './requestError';
+import BudgetLoadError from "./BudgetLoadError";
 import BudgetCategoryOrder from './BudgetCategoryOrder';
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { SavedBudget, BudgetVersion } from "./useBudgetPlan";
@@ -400,7 +402,7 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
       setEditor(null);
       setPlanError("");
     } catch (cause) {
-      setPlanError(cause instanceof Error ? cause.message : "Unable to save your budget. Please try again.");
+      setPlanError(requestError(cause, 'Unable to confirm your budget was saved.'));
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -416,12 +418,10 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
       else if (editor) await savedBudget.writeDraft(editor.base, editor.draftId ?? null, editor);
       setPlanError('');
       setEditor(null);
-    } catch (cause) { setPlanError(cause instanceof Error ? cause.message : 'Unable to update the draft.'); }
+    } catch (cause) { setPlanError(requestError(cause, 'Unable to update your saved draft.')); }
     finally { setSaving(false); savingRef.current = false; }
   }
-  const retryNotice = savedBudget.error && <div className="budget-panel" role="alert">
-    <p>{savedBudget.error}</p><button type="button" onClick={savedBudget.reload}>Try again</button>
-  </div>;
+  const retryNotice = savedBudget.error && <BudgetLoadError error={savedBudget.error} onRetry={savedBudget.reload} loading={savedBudget.refreshing} />;
   if (!snapshot) return <div className="budgets-page">{retryNotice || <p role="status">Loading your budget…</p>}</div>;
 
   const stale = editor && (editor.base.revision !== snapshot.revision || editor.base.environment !== snapshot.environment || (editor.draftId && editor.draftId !== snapshot.draft?.id));
@@ -470,7 +470,7 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
 
   const report = <><MonthlyBudgetReport userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />
     {plan && <BudgetHistory userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />}</>;
-  if (!plan) return <BudgetEmptyState onCreatePlan={() => openEditor('create')} loadError={error} onRetry={reload}>{draftNotice}{report}</BudgetEmptyState>;
+  if (!plan) return <BudgetEmptyState onCreatePlan={() => openEditor('create')} loadError={error} onRetry={reload} loading={loading}>{draftNotice}{report}</BudgetEmptyState>;
 
   if (cycle?.scheduled) return <BudgetScheduledState plan={plan} onEdit={() => openEditor("edit")} onReplace={() => openEditor("replace")}>{draftNotice}{report}</BudgetScheduledState>;
 
@@ -491,8 +491,8 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
       </header>
 
       {draftNotice}
-      {loading || spending.loading ? <section className="budget-panel" role="status">Loading your budget spending…</section>
-        : error || spending.error ? <section className="budget-panel" role="alert"><p>{error || spending.error}</p><button type="button" onClick={() => { reload(); spending.reload(); }}>Try again</button></section>
+      {error || spending.error ? <BudgetLoadError error={error || spending.error} loading={loading || spending.loading} onRetry={() => { reload(); spending.reload(); }} />
+        : loading || spending.loading ? <section className="budget-panel" role="status">Loading your budget spending…</section>
         : plan && cycle ? (
         <>
           <section className="budget-panel budget-plan-summary">

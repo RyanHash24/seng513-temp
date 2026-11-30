@@ -1,3 +1,5 @@
+import RetryButton from './RetryButton';
+import { requestError } from './requestError';
 import { useEffect, useRef, useState } from 'react';
 import PlanStatus from './PlanStatus';
 import { demoPlanPrice, describePlan, formatPlanMoney, type BillingPeriod, type PlanAccount } from './planPresentation';
@@ -60,7 +62,7 @@ export default function Plans({ account, refreshing, refreshError, onRefresh, on
       await onChangePlan(choice);
       setPlanMessage(`Your Sandbox plan is now ${choice === 'free' ? 'Free' : 'Premium'}.`);
       setChoice(null);
-    } catch (error) { setPlanError(error instanceof Error ? error.message : 'Unable to change plans. Try again.'); }
+    } catch (error) { setPlanError(requestError(error, 'Unable to change your subscription plan.')); }
     finally { setSaving(false); }
   }
   const choosePlan = (role: 'free' | 'premium') => { setPlanMessage(''); setPlanError(''); setChoice(role); };
@@ -69,7 +71,7 @@ export default function Plans({ account, refreshing, refreshError, onRefresh, on
   const status = describePlan(account);
   return <div className="fc-plans">
     <button type="button" className="fc-plan-back" onClick={onBack}>← Back to settings</button>
-    <header className="fc-plans-heading"><div><h1>View &amp; manage plans</h1><p>{status.summary}</p></div><button type="button" className="fc-plan-button" onClick={onRefresh} disabled={refreshing}>{refreshing ? 'Refreshing status…' : 'Refresh plan status'}</button></header>
+    <header className="fc-plans-heading"><div><h1>View &amp; manage plans</h1><p>{status.summary}</p></div><RetryButton className="fc-plan-button" onClick={onRefresh} loading={refreshing} loadingLabel="Refreshing status…">Refresh plan status</RetryButton></header>
     {refreshing && <p className="fc-plan-feedback" role="status">Checking your account’s plan status…</p>}
     {refreshError && <p className="fc-plan-feedback fc-plan-error" role="alert">{refreshError} Your last known plan is shown below.</p>}
     <PlanStatus account={account} />
@@ -85,7 +87,7 @@ export default function Plans({ account, refreshing, refreshError, onRefresh, on
     {choice && <dialog ref={changeDialog} className="fc-plan-upgrade-dialog" aria-labelledby="sandbox-plan-title" onCancel={event => { event.preventDefault(); if (!saving) setChoice(null); }}>
       <h2 id="sandbox-plan-title">Switch to {choice === 'free' ? 'Free' : 'Premium'}?</h2>
       <p>{choice === 'free' ? 'Your saved data stays in place. Free limits new budget plans to three categories and disables monthly PDF downloads.' : 'Monthly PDF downloads and Premium budget limits take effect immediately.'} This changes Sandbox access only.</p>
-      {planError && <p role="alert">{planError}</p>}
+      {planError && <p className="fc-plan-feedback fc-plan-error" role="alert">{planError}</p>}
       <button type="button" className="fc-plan-button" disabled={saving} onClick={() => setChoice(null)}>Keep current plan</button>
       <button type="button" className="fc-plan-button fc-plan-primary" disabled={saving} onClick={() => void confirmChange()}>{saving ? 'Saving…' : 'Confirm plan change'}</button>
     </dialog>}

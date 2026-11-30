@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { useState, type FormEvent } from 'react';
 import '@fontsource-variable/inter';
 import AuthBrand from './AuthBrand';
@@ -38,7 +39,7 @@ export default function Signup({ onSubmit, onBack, onHome }: { onSubmit: (creden
       await onSubmit({ fullName, email, password, confirmPassword: confirmation, acceptedTerms });
       setPassword(''); setConfirmation('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to create your account. Please try again.');
+      setError(requestError(cause, 'Unable to confirm your account was created.'));
     } finally { setBusy(false); }
   }
 

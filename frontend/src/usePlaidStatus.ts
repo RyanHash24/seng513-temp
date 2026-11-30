@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { useEffect, useState } from 'react';
 import { plaidStatus, type PlaidStatus } from './plaid';
 
@@ -10,7 +11,7 @@ export function usePlaidStatus(supplied?: PlaidStatus) {
     void plaidStatus(controller.signal).then(value => {
       if (!controller.signal.aborted) setStatus(value);
     }).catch(cause => {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Unable to load the bank configuration.');
+      if (!controller.signal.aborted) setError(requestError(cause, 'Unable to load bank connection settings.'));
     });
     return () => controller.abort();
   }, [supplied]);

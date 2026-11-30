@@ -1,9 +1,10 @@
+import BudgetLoadError from './BudgetLoadError';
 import type { ReactNode } from 'react';
 import budgetIcon from './assets/navigation/budget-empty.svg';
 import './Budgets.css';
 
-export default function BudgetEmptyState({ onCreatePlan, loadError, onRetry, children }: {
-  children?: ReactNode; onCreatePlan: () => void; loadError?: string; onRetry?: () => void;
+export default function BudgetEmptyState({ onCreatePlan, loadError, onRetry, loading = false, children }: {
+  children?: ReactNode; onCreatePlan: () => void; loadError?: string; onRetry?: () => void; loading?: boolean;
 }) {
   return <div className="budgets-page budget-empty-page">
     <header className="budget-empty-heading">
@@ -27,9 +28,6 @@ export default function BudgetEmptyState({ onCreatePlan, loadError, onRetry, chi
       <span>Set a spending limit</span><span aria-hidden="true">·</span>
       <span>Allocate to categories</span>
     </footer>
-    {loadError && <div className="budget-empty-error" role="alert">
-      <p>{loadError}</p>
-      {onRetry && <button type="button" onClick={onRetry}>Try again</button>}
-    </div>}
+    {loadError && onRetry && <BudgetLoadError error={loadError} onRetry={onRetry} loading={loading} />}
   </div>;
 }

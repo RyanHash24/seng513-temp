@@ -1,3 +1,5 @@
+import RetryButton from './RetryButton';
+import { requestError } from './requestError';
 import { useEffect, useState } from 'react';
 import type { LinkedAccount, PlaidStatus, PlaidConnection } from './plaid';
 import { plaidRequest } from './plaid';
@@ -83,7 +85,7 @@ function AccountHistory({
     if (!status?.configured) return;
     const controller = new AbortController();
     async function load() {
-      setData((previous) => ({ ...previous, loading: true, error: '' }));
+      setData((previous) => ({ ...previous, loading: true }));
       try {
         const query = new URLSearchParams({
           accountId: account.id,
@@ -118,9 +120,7 @@ function AccountHistory({
             ...previous,
             loading: false,
             error:
-              cause instanceof Error
-                ? cause.message
-                : 'Unable to load this account’s transactions.',
+              requestError(cause, 'Unable to load this account’s transactions.'),
           }));
       }
     }
@@ -145,17 +145,17 @@ function AccountHistory({
           {investment ? 'Investment activity' : 'Imported transactions'} · Amounts shown in their
           original currency
         </p>
-        <button
-          type="button"
+        <RetryButton
           className="fca-history-button"
-          disabled={data.loading}
+          loading={data.loading}
+          loadingLabel="Refreshing history…"
           onClick={() => {
             setCursor(null);
             setRevision((value) => value + 1);
           }}
         >
-          {data.loading ? 'Loading…' : 'Refresh history'}
-        </button>
+          Refresh history
+        </RetryButton>
       </div>
       {status?.configured && (
         <SyncBankButton
@@ -176,13 +176,14 @@ function AccountHistory({
       {data.error && (
         <div role="alert" className="fca-history-message">
           <p>{data.error}</p>
-          <button
+          <RetryButton
             className="fca-history-button"
-            type="button"
+            loading={data.loading}
+            loadingLabel="Loading history…"
             onClick={() => setRevision((value) => value + 1)}
           >
             Retry
-          </button>
+          </RetryButton>
         </div>
       )}
       {data.loading && (

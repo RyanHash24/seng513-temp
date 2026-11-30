@@ -1,3 +1,5 @@
+import RetryButton from './RetryButton';
+import { requestError } from './requestError';
 import { useEffect, useState } from 'react';
 import { downloadBudgetReport } from './downloadBudgetReport';
 import type { PlaidEnvironment } from './plaid';
@@ -31,7 +33,7 @@ function HistoryPeriods({ userId, environment, allowed, onViewPlans }: { userId:
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
-      setBusy(true); setError(''); setDownloadError(''); setDetail(null);
+      setBusy(true); setDownloadError(''); setDetail(null);
       const params = new URLSearchParams({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       if (before && !selected) params.set('before', before);
       const suffix = selected ? '/' + selected : '';
@@ -41,10 +43,11 @@ function HistoryPeriods({ userId, environment, allowed, onViewPlans }: { userId:
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Budget history is unavailable.');
         if (controller.signal.aborted) return;
+        setError('');
         if (selected) setDetail(data);
         else { setCycles(data.cycles); setNext(data.next); }
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Unable to load budget history.');
+        if (!controller.signal.aborted) setError(requestError(cause, 'Unable to load budget history.'));
       } finally { if (!controller.signal.aborted) setBusy(false); }
     }
     void load();
@@ -54,18 +57,18 @@ function HistoryPeriods({ userId, environment, allowed, onViewPlans }: { userId:
   async function download(cycle: Cycle) {
     setDownloadBusy(true); setDownloadError('');
     try { await downloadBudgetReport(userId, environment, { cycleEnd: cycle.end }, `FinClear_Budget_Cycle_${cycle.start}_${cycle.end}.pdf`); }
-    catch (cause) { setDownloadError(cause instanceof Error ? cause.message : 'Unable to download this report.'); }
+    catch (cause) { setDownloadError(requestError(cause, 'Unable to download this budget-cycle report.')); }
     finally { setDownloadBusy(false); }
   }
+  if (error) return <div role="alert"><p>{error}</p><RetryButton onClick={() => setRetry(n => n + 1)} loading={busy} loadingLabel="Loading history…">Try again</RetryButton>{selected && <button onClick={() => { setError(''); setSelected(''); }}>Back to periods</button>}</div>;
   if (busy) return <p role="status">Loading budget history…</p>;
-  if (error) return <div role="alert"><p>{error}</p><button onClick={() => setRetry(n => n + 1)}>Try again</button>{selected && <button onClick={() => setSelected('')}>Back to periods</button>}</div>;
   if (detail) return <div>
     <h4>{label(detail)}</h4>
     <dl className="budget-history-totals">{[['Allocated', detail.limit], ['Spent', detail.spent], ['Remaining', detail.limit - detail.spent]].map(([title, value]) =>
       <div key={title}><dt>{title}</dt><dd>{money.format(Number(value) / 100)}</dd></div>)}</dl>
     <table><caption>Spending by category</caption><thead><tr><th>Category</th><th>Allocated</th><th>Spent</th></tr></thead>
       <tbody>{detail.categories.map(c => <tr key={c.name}><th scope="row">{c.name}</th><td>{money.format(c.limit / 100)}</td><td>{money.format(c.spent / 100)}</td></tr>)}</tbody></table>
-    <button disabled={downloadBusy} onClick={() => allowed ? void download(detail) : onViewPlans()}>{allowed ? 'Download cycle PDF' : 'View plans for PDF reports'}</button>
+    <button disabled={downloadBusy} onClick={() => allowed ? void download(detail) : onViewPlans()}>{downloadBusy ? 'Preparing PDF…' : allowed ? 'Download cycle PDF' : 'View plans for PDF reports'}</button>
     {downloadError && <p role="alert">{downloadError}</p>}
     <button onClick={() => setSelected('')}>Back to periods</button>
   </div>;

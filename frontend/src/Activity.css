@@ -196,6 +196,9 @@
 .fc-activity .fcat-message {
   padding: 36px 20px;
 }
+.fc-activity .fcat-error :is(h3, p) {
+  color: var(--fc-error);
+}
 .fc-activity .fcat-message p {
   margin: 10px 0 16px;
 }

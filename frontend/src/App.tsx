@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { useEffect, useRef, useState } from "react";
 import "@fontsource-variable/inter";
 import Accounts from "./Accounts";
@@ -131,6 +132,11 @@ const styles = `
     --fc-avatar-background: #d8e7e1;
     --fc-mobile-active-background: #eaf6ee;
     --fc-mobile-active-text: #217a43;
+  }
+
+  .fc-shell [role="alert"],
+  .fc-shell [role="alert"] :is(p, h1, h2, h3, h4, li) {
+    color: var(--fc-error);
   }
 
   .fc-shell[data-theme="light"] :is(.fc-sidebar, .fc-topbar, .fc-nav-mobile) .fc-icon {
@@ -496,11 +502,11 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
     setPlanRefreshing(true);
     setPlanError("");
     try {
-      const current = await readUser(await authRequest("me"));
+      const current = await readUser(await authRequest("me", undefined, "Unable to refresh your plan status."));
       if (current.id !== user.id) throw new Error("Your signed-in account changed. Reload FinClear before continuing.");
       setPlanSnapshot({ source: user, account: current });
     } catch (cause) {
-      setPlanError(cause instanceof Error ? cause.message : "Unable to refresh your plan status. Please try again.");
+      setPlanError(requestError(cause, 'Unable to refresh your plan status.'));
     } finally { setPlanRefreshing(false); }
   }
 

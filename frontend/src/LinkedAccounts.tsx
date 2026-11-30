@@ -1,3 +1,5 @@
+import RetryButton from './RetryButton';
+import { requestError } from './requestError';
 import { useCallback, useEffect, useState } from 'react';
 import PlaidConnectButton from './PlaidConnectButton';
 import SyncBankButton from './SyncBankButton';
@@ -25,6 +27,7 @@ export default function LinkedAccounts({ onChanged }: { onChanged?: () => void }
     if (!status?.configured) return;
     const controller = new AbortController();
     async function load() {
+      setLoading(true);
       try {
         const [data, banks] = await Promise.all([
           plaidRequest<{ accounts: LinkedAccount[] }>('accounts', status!.environment, { signal: controller.signal }),
@@ -32,7 +35,7 @@ export default function LinkedAccounts({ onChanged }: { onChanged?: () => void }
         ]);
         if (!controller.signal.aborted) { setAccounts(data.accounts); setConnections(banks.connections); setError(''); }
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Unable to load linked accounts.');
+        if (!controller.signal.aborted) setError(requestError(cause, 'Unable to load linked accounts.'));
       } finally { if (!controller.signal.aborted) setLoading(false); }
     }
     void load();
@@ -57,7 +60,7 @@ export default function LinkedAccounts({ onChanged }: { onChanged?: () => void }
     </li>)}</ul>
     {!configurationError && (!status || (status.configured && loading)) && <p role="status">Loading linked accounts…</p>}
     {configurationError && <p role="alert">{configurationError}</p>}
-    {error && <p role="alert">{error} <button type="button" onClick={reload}>Retry</button></p>}
+    {error && <p role="alert">{error} <RetryButton onClick={reload} loading={loading} loadingLabel="Loading accounts…">Retry</RetryButton></p>}
     {!loading && !error && !accounts.length && <p>{connections.length ? 'Reconnect your bank to make its accounts available again.' : 'No bank accounts connected yet.'}</p>}
     <ul className="linked-accounts">{accounts.map(account => <li key={account.id}>
       <strong>{account.name}{account.mask ? ` ••${account.mask}` : ''}</strong>

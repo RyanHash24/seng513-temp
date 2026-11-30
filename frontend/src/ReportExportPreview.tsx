@@ -1,3 +1,5 @@
+import RetryButton from './RetryButton';
+import { requestError } from './requestError';
 import { useEffect, useRef, useState } from 'react';
 import { prepareReportFile, reportMoney, reportMonth, type BusinessReport, type ReportFormat, type ReportSource } from './reportData';
 
@@ -19,7 +21,7 @@ export default function ReportExportPreview({ report, format, source, onClose }:
     const controller = new AbortController();
     let url = '';
     async function prepare() {
-      setState({ kind: 'loading', file: null, error: '' });
+      setState(previous => ({ kind: 'loading', file: null, error: previous.error }));
       try {
         const file = await prepareReportFile(await source.export({ reportId: report.id, month: report.month, format, signal: controller.signal }), format);
         if (controller.signal.aborted) return;
@@ -27,7 +29,7 @@ export default function ReportExportPreview({ report, format, source, onClose }:
         setState({ kind: 'ready', file: { ...file, url }, error: '' });
       } catch (cause) {
         if (!controller.signal.aborted) setState({ kind: 'error', file: null,
-          error: cause instanceof Error ? cause.message : 'Could not prepare this report. Please try again.' });
+          error: requestError(cause, 'Unable to prepare your report download.') });
       }
     }
     void prepare();
@@ -36,8 +38,8 @@ export default function ReportExportPreview({ report, format, source, onClose }:
   function close() { dialog.current?.close(); onClose(); }
   return <dialog ref={dialog} className="fcr-export-dialog" aria-labelledby="fcr-export-title" onCancel={event => { event.preventDefault(); close(); }}>
     <header className="fcr-dialog-heading"><div><h2 id="fcr-export-title">Report export preview</h2><p>{reportMonth(report.month)} · Business · {report.currency} · {format.toUpperCase()}</p></div><button type="button" className="fcr-close" aria-label="Close report preview" onClick={close}>×</button></header>
-    {state.kind === 'loading' && <div className="fcr-file-state" role="status"><h3>Preparing your report…</h3><p>Fetching the original {format.toUpperCase()} file.</p></div>}
-    {state.kind === 'error' && <div className="fcr-file-state" role="alert"><h3>Couldn’t prepare the report</h3><p>{state.error}</p><button type="button" className="fcr-primary" onClick={() => setAttempt(value => value + 1)}>Retry export</button></div>}
+    {state.kind === 'loading' && !state.error && <div className="fcr-file-state" role="status"><h3>Preparing your report…</h3><p>Fetching the original {format.toUpperCase()} file.</p></div>}
+    {state.error && <div className="fcr-file-state" role="alert"><h3>Couldn’t prepare the report</h3><p>{state.error}</p><RetryButton className="fcr-primary" onClick={() => setAttempt(value => value + 1)} loading={state.kind === 'loading'} loadingLabel="Preparing export…">Retry export</RetryButton></div>}
     {state.file && <><p className="fcr-file-name">{state.file.filename} · {new Intl.NumberFormat('en-CA', { maximumFractionDigits: 1 }).format(state.file.blob.size / 1024)} KB</p>
       <p>Review the report before downloading. The download contains the original file.</p>
       <div className="fcr-report-preview">

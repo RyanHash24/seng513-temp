@@ -1,13 +1,16 @@
+import RetryButton from './RetryButton';
 import type { ReactNode } from 'react';
 import './WorkspaceEmptyState.css';
 
-export function EmptyStateCard({ title, children, action, onAction }: {
-  title: string; children: ReactNode; action?: string; onAction?: () => void;
+export function EmptyStateCard({ title, children, action, onAction, actionLoading }: {
+  title: string; children: ReactNode; action?: string; onAction?: () => void; actionLoading?: boolean;
 }) {
   return <section className="fc-state-card">
     <h2>{title}</h2>
     <div className="fc-state-description">{children}</div>
-    {action && onAction && <button type="button" className="fc-state-action" onClick={onAction}>{action}</button>}
+    {action && onAction && (actionLoading !== undefined
+      ? <RetryButton className="fc-state-action" onClick={onAction} loading={actionLoading} loadingLabel="Refreshing…">{action}</RetryButton>
+      : <button type="button" className="fc-state-action" onClick={onAction}>{action}</button>)}
   </section>;
 }
 

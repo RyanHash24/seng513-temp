@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { authRequest, readUser, type AuthUser } from './auth';
 import Login from './Login';
@@ -48,7 +49,7 @@ export default function AuthGate({ component: Component }: { component: Componen
         const restored = await readUser(response);
         if (active && version === authVersion.current) setUser(restored);
       } catch (cause) {
-        if (active && version === authVersion.current) setError(cause instanceof Error ? cause.message : 'Unable to check your login.');
+        if (active && version === authVersion.current) setError(requestError(cause, 'Unable to check your sign-in session.'));
       } finally { if (active) setChecking(false); }
     }
     void restore();

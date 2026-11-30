@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { useState } from 'react';
 
 type Item = { id: number; name: string };
@@ -25,7 +26,7 @@ export default function BudgetCategoryOrder<T extends Item>({ categories, onAppl
     if (!order || busy) return;
     setBusy(true);
     try { await onApply(order); setOrder(null); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to save the category order.'); }
+    catch (cause) { setError(requestError(cause, 'Unable to save your category order.')); }
     finally { setBusy(false); }
   }
   return <section className="budget-order" aria-label="Reorder categories">

@@ -1,3 +1,5 @@
+import RetryButton from './RetryButton';
+import { requestError } from './requestError';
 import { useEffect, useState } from 'react';
 import { plaidRequest, type PlaidStatus } from './plaid';
 
@@ -25,14 +27,14 @@ export default function InvestmentTransactions({ status }: { status: PlaidStatus
     if (!status?.configured) return;
     const controller = new AbortController();
     async function load() {
-      setLoading(true); setError('');
+      setLoading(true);
       try {
         const query = cursor ? `?${new URLSearchParams({ beforeDate: cursor.date, beforeId: cursor.id })}` : '';
         const data = await plaidRequest<{ transactions: Activity[]; nextCursor: Cursor | null }>(
           `investments/transactions${query}`, status!.environment, { signal: controller.signal });
-        if (!controller.signal.aborted) { setActivities(data.transactions); setNextCursor(data.nextCursor); }
+        if (!controller.signal.aborted) { setActivities(data.transactions); setNextCursor(data.nextCursor); setError(''); }
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Unable to load investment activity.');
+        if (!controller.signal.aborted) setError(requestError(cause, 'Unable to load investment activity.'));
       } finally { if (!controller.signal.aborted) setLoading(false); }
     }
     void load(); return () => controller.abort();
@@ -43,7 +45,7 @@ export default function InvestmentTransactions({ status }: { status: PlaidStatus
     <p className="bank-history-note">{status.environment === 'sandbox' ? 'Sandbox · Fictional investment data. ' : 'Live investment data. '}
       Trades, dividends, fees and transfers are separate from budget spending. Cash change shows money entering (+) or leaving (−) the investment account.</p>
     {loading && <p role="status">Loading investment activity…</p>}
-    {error && <p role="alert">{error} <button type="button" className="primary-button" onClick={() => setRevision(value => value + 1)}>Retry</button></p>}
+    {error && <p role="alert">{error} <RetryButton className="primary-button" onClick={() => setRevision(value => value + 1)} loading={loading} loadingLabel="Loading investments…">Retry</RetryButton></p>}
     {!loading && !error && !activities.length && <p>No investment activity saved yet. In Settings, enable investment activity on your existing connection, then sync it.</p>}
     {!loading && !error && activities.length > 0 && <div className="transaction-table-scroll"><table className="transaction-table">
       <thead><tr><th>Date</th><th>Activity</th><th>Account</th><th>Type</th><th>Security / quantity</th><th>Cash change</th></tr></thead>

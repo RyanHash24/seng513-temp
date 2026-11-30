@@ -25,16 +25,16 @@ type Props = {
 export default function WorkspaceOverview(props: Props) {
   const { savedBudget, accounts, onReviewBudget, onCreateBudget, onConnectAccount } = props;
   if (savedBudget.error || accounts.error) return <WorkspaceEmptyState label="Overview">
-    {savedBudget.error && <div role="alert"><EmptyStateCard title="Unable to refresh your budget" action="Try again" onAction={savedBudget.reload}>
+    {savedBudget.error && <div role="alert"><EmptyStateCard title="Unable to refresh your budget" action="Try again" actionLoading={savedBudget.refreshing} onAction={savedBudget.reload}>
       <p>{savedBudget.error}</p></EmptyStateCard></div>}
-    {accounts.error && <div role="alert"><EmptyStateCard title="Unable to load your accounts" action="Try again" onAction={accounts.reload}>
+    {accounts.error && <div role="alert"><EmptyStateCard title="Unable to load your accounts" action="Try again" actionLoading={accounts.loading} onAction={accounts.reload}>
       <p>{accounts.error}</p></EmptyStateCard></div>}
   </WorkspaceEmptyState>;
   if (!savedBudget.snapshot || accounts.loading) return <WorkspaceEmptyState label="Overview">
     <p role="status">Loading your overview…</p>
   </WorkspaceEmptyState>;
   if (savedBudget.snapshot.environment !== accounts.status?.environment) return <WorkspaceEmptyState label="Overview">
-    <EmptyStateCard title="Bank environment changed" action="Refresh overview" onAction={() => { accounts.reload(); savedBudget.reload(); }}>
+    <EmptyStateCard title="Bank environment changed" action="Refresh overview" actionLoading={accounts.loading || savedBudget.refreshing} onAction={() => { accounts.reload(); savedBudget.reload(); }}>
       <p>Refresh to load accounts and budget figures from the same environment.</p>
     </EmptyStateCard>
   </WorkspaceEmptyState>;
@@ -70,7 +70,7 @@ function OverviewFigures({ user, savedBudget, accounts, today, onViewAccounts, o
   const start = cycle?.firstDay.toISOString().slice(0, 10) ?? monthStart;
   const spending = useBudgetSpending(accounts.status?.environment, plan ? availableIds : [], start, today);
   const activity = useActivityTransactions(user.id, linked.length ? accounts.status : null, { start, end: today });
-  if (spending.error || activity.error) return <div role="alert"><EmptyStateCard title="Unable to load activity" action="Try again" onAction={() => { spending.reload(); activity.reload(); }}>
+  if (spending.error || activity.error) return <div role="alert"><EmptyStateCard title="Unable to load activity" action="Try again" actionLoading={spending.loading || activity.loading} onAction={() => { spending.reload(); activity.reload(); }}>
     <p>{spending.error || activity.error}</p></EmptyStateCard></div>;
   if (spending.loading || (linked.length > 0 && activity.loading)) return <p role="status">Loading account activity…</p>;
 

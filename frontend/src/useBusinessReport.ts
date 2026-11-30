@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { useCallback, useEffect, useState } from 'react';
 import { validateBusinessReport, type BusinessReport, type ReportSource } from './reportData';
 
@@ -10,13 +11,13 @@ export function useBusinessReport(source: ReportSource | null, month: string) {
     if (!source) return;
     const controller = new AbortController();
     async function load() {
-      setResult({ source, month, kind: 'loading', report: null, error: '' });
+      setResult(previous => ({ source, month, kind: 'loading', report: null, error: previous.source === source && previous.month === month ? previous.error : '' }));
       try {
         const report = validateBusinessReport(await source!.load({ month, signal: controller.signal }), month);
         if (!controller.signal.aborted) setResult({ source, month, kind: report ? 'ready' : 'empty', report, error: '' });
       } catch (cause) {
         if (!controller.signal.aborted) setResult({ source, month, kind: 'error', report: null,
-          error: cause instanceof Error ? cause.message : 'Unable to load this month’s report. Please try again.' });
+          error: requestError(cause, 'Unable to load this month’s business report.') });
       }
     }
     void load();

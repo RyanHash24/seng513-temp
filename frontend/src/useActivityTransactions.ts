@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { useCallback, useEffect, useState } from 'react';
 import { plaidRequest, type PlaidStatus } from './plaid';
 import {
@@ -35,7 +36,7 @@ export function useActivityTransactions(
     if (!configured || !environment) return;
     const controller = new AbortController();
     async function load() {
-      setResult({ key, transactions: [], loading: true, error: '', loadedAt: '' });
+      setResult(previous => ({ ...previous, key, transactions: [], loading: true, loadedAt: '' }));
       try {
         const transactions = await loadActivityPeriod(
           { start: period.start, end: period.end },
@@ -62,7 +63,7 @@ export function useActivityTransactions(
             key,
             transactions: [],
             loading: false,
-            error: cause instanceof Error ? cause.message : 'Unable to load bank transactions.',
+            error: requestError(cause, 'Unable to load activity.'),
             loadedAt: '',
           });
       }
@@ -72,5 +73,5 @@ export function useActivityTransactions(
   }, [key, configured, environment, period.start, period.end]);
   return result.key === key
     ? { ...result, reload }
-    : { transactions: [], loading: true, error: '', loadedAt: '', reload };
+    : { transactions: [], loading: true, error: result.error, loadedAt: '', reload };
 }

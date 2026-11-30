@@ -1,3 +1,5 @@
+import RetryButton from './RetryButton';
+import { requestError } from './requestError';
 import { useEffect, useState } from 'react';
 import SyncBankButton from './SyncBankButton';
 import InvestmentTransactions from './InvestmentTransactions';
@@ -22,16 +24,16 @@ export default function BankTransactions({ onChanged }: { onChanged?: () => void
     if (!status?.configured) return;
     const controller = new AbortController();
     async function load() {
-      setLoading(true); setError('');
+      setLoading(true);
       try {
         const query = cursor ? `?${new URLSearchParams({ beforeDate: cursor.date, beforeId: cursor.id })}` : '';
         const [history, banks] = await Promise.all([
           plaidRequest<{ transactions: BankTransaction[]; nextCursor: Cursor | null }>(`transactions${query}`, status!.environment, { signal: controller.signal }),
           plaidRequest<{ connections: PlaidConnection[] }>('connections', status!.environment, { signal: controller.signal }),
         ]);
-        if (!controller.signal.aborted) { setTransactions(history.transactions); setNextCursor(history.nextCursor); setConnections(banks.connections); }
+        if (!controller.signal.aborted) { setTransactions(history.transactions); setNextCursor(history.nextCursor); setConnections(banks.connections); setError(''); }
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Unable to load bank transactions.');
+        if (!controller.signal.aborted) setError(requestError(cause, 'Unable to load bank transactions.'));
       } finally { if (!controller.signal.aborted) setLoading(false); }
     }
     void load(); return () => controller.abort();
@@ -50,7 +52,7 @@ export default function BankTransactions({ onChanged }: { onChanged?: () => void
       {status && <>{connection.hasTransactionAccounts && <SyncBankButton connectionId={connection.id} onSynced={reload} environment={status.environment} />}
         {connection.hasInvestmentAccounts && <SyncBankButton connectionId={connection.id} investment onSynced={reload} environment={status.environment} />}</>}
     </div>)}</div>
-    {error && <p role="alert">{error} <button type="button" className="primary-button" onClick={reload}>Retry</button></p>}
+    {error && <p role="alert">{error} <RetryButton className="primary-button" onClick={reload} loading={loading} loadingLabel="Loading transactions…">Retry</RetryButton></p>}
     {configurationError && <p role="alert">{configurationError}</p>}
     {status && !status.configured && <p role="status">Bank connections are not enabled for this environment.</p>}
     {!configurationError && (!status || (status.configured && loading)) && <p role="status">Loading bank transactions…</p>}

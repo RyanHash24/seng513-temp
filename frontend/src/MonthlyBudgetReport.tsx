@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { downloadBudgetReport } from './downloadBudgetReport';
 import { useState } from 'react';
 import { currentDay } from './budgetState';
@@ -16,7 +17,7 @@ export default function MonthlyBudgetReport({ userId, environment, allowed, onVi
     try {
       await downloadBudgetReport(userId, environment, { month }, `FinClear_Monthly_Budget_${month}.pdf`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to download your monthly report.');
+      setError(requestError(cause, 'Unable to download your monthly report.'));
     } finally {
       setDownloading(false);
     }

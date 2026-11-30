@@ -1,3 +1,4 @@
+import RetryButton from './RetryButton';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { passwordChangeResult, passwordValidation, securityDetails, securityRequest, type SecurityDetails } from './securityData';
 import './SecuritySettings.css';
@@ -55,11 +56,11 @@ export default function SecuritySettings({ onSignedOut, onPasswordChanged }: {
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
-      setLoading(true); setLoadError('');
+      setLoading(true);
       try {
         const response = await securityRequest('', undefined, controller.signal);
         const data = securityDetails(await response.json().catch(() => null));
-        if (!controller.signal.aborted) setDetails(data);
+        if (!controller.signal.aborted) { setDetails(data); setLoadError(''); }
       } catch (cause) {
         if (!controller.signal.aborted) setLoadError(cause instanceof Error ? cause.message : 'Unable to load security details.');
       } finally { if (!controller.signal.aborted) setLoading(false); }
@@ -94,7 +95,7 @@ export default function SecuritySettings({ onSignedOut, onPasswordChanged }: {
   const passwordReady = ready && details.signInMethod === 'password';
   return <div className="fc-settings-body fc-security">
     {loading && <p role="status">Loading security details…</p>}
-    {loadError && <div role="alert"><p className="fc-security-error">{loadError}</p><button type="button" onClick={() => setRevision(value => value + 1)}>Try again</button></div>}
+    {loadError && <div role="alert"><p className="fc-security-error">{loadError}</p><RetryButton onClick={() => setRevision(value => value + 1)} loading={loading} loadingLabel="Loading security details…">Try again</RetryButton></div>}
     {ready && <dl className="fc-security-summary">
       <div><dt>Sign-in method</dt><dd>{details.signInMethod === 'google' ? 'Google' : 'Email and password'}</dd></div>
       <div><dt>Email</dt><dd>{details.email}</dd></div>

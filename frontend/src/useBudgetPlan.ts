@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { budgetStorageKey, loadBudgetPlan, type BudgetPlan } from './budgetState';
 import type { PlanEditorState } from './budgetEditorState';
@@ -25,8 +26,12 @@ export function useBudgetPlan(userId: string, visible: boolean) {
   const [legacy, setLegacy] = useState(() => loadBudgetPlan(userId));
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const mutation = useRef(0);
-  const reload = useCallback(() => setAttempt(value => value + 1), []);
+  const reload = useCallback(() => {
+    setRefreshing(true);
+    setAttempt(value => value + 1);
+  }, []);
   const accept = useCallback((next: Snapshot) => {
     setSnapshot(current => current && current.environment === next.environment && current.revision > next.revision ? current : next);
     setError('');
@@ -39,6 +44,7 @@ export function useBudgetPlan(userId: string, visible: boolean) {
     async function refresh() {
       if (document.hidden || busy) return;
       busy = true;
+      setRefreshing(true);
       const version = mutation.current;
       try {
         const next = await requestPlan(userId, { signal: controller.signal });
@@ -46,9 +52,12 @@ export function useBudgetPlan(userId: string, visible: boolean) {
       } catch (cause) {
         if (!controller.signal.aborted && version === mutation.current) {
           if (cause instanceof Error && 'status' in cause && [401, 403, 409].includes(Number(cause.status))) setSnapshot(null);
-          setError(cause instanceof Error ? cause.message : 'Unable to refresh your budget.');
+          setError(requestError(cause, 'Unable to refresh your budget.'));
         }
-      } finally { busy = false; }
+      } finally {
+        busy = false;
+        if (!controller.signal.aborted) setRefreshing(false);
+      }
     }
     void refresh();
     const timer = window.setInterval(refresh, 5000);
@@ -93,6 +102,6 @@ export function useBudgetPlan(userId: string, visible: boolean) {
       accept(result);
     } finally { reload(); }
   }
-  return { snapshot, legacy, error, reload, save, writeDraft };
+  return { snapshot, legacy, error, refreshing, reload, save, writeDraft };
 }
 export type SavedBudget = ReturnType<typeof useBudgetPlan>;

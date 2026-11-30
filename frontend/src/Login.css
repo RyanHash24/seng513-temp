@@ -68,3 +68,7 @@
   --login-error: #a52828;
   color-scheme: light;
 }
+
+.login-page [role="alert"], .login-page [role="alert"] :is(p, h1, h2, h3) {
+  color: var(--login-error);
+}

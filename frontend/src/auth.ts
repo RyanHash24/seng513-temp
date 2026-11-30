@@ -1,3 +1,5 @@
+import { requestError } from './requestError';
+
 export type AuthUser = {
   id: string;
   firstName: string;
@@ -21,7 +23,18 @@ export type SignupCredentials = {
   acceptedTerms: boolean;
 };
 
-export async function authRequest(path: string, body?: Record<string, unknown>) {
+const authActions: Record<string, string> = {
+  login: 'Unable to log in.', signup: 'Unable to confirm your account was created.',
+  me: 'Unable to check your sign-in session.', logout: 'Unable to sign out.',
+  'forgot-password': 'Unable to request a password-reset email.',
+  'reset-password': 'Unable to confirm your password was reset.',
+  'verify-email': 'Unable to verify your email.',
+  'resend-verification': 'Unable to request a verification email.',
+  'sandbox-plan': 'Unable to change your subscription plan.',
+  'onboarding-plan': 'Unable to save your plan choice.',
+};
+
+export async function authRequest(path: string, body?: Record<string, unknown>, action = authActions[path] || 'Unable to complete your account request.') {
   try {
     return await fetch(`/api/auth/${path}`, {
       method: body === undefined ? 'GET' : 'POST',
@@ -29,8 +42,8 @@ export async function authRequest(path: string, body?: Record<string, unknown>) 
       headers: body === undefined ? { Accept: 'application/json' } : { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  } catch {
-    throw new Error('Cannot reach FinClear. Please check your connection and try again.');
+  } catch (cause) {
+    throw new Error(requestError(cause, path === 'google/start' ? body?.mode === 'signup' ? 'Unable to start Google signup.' : 'Unable to start Google sign-in.' : action), { cause });
   }
 }
 

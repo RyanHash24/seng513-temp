@@ -1,3 +1,4 @@
+import RetryButton from './RetryButton';
 import { useState } from "react";
 import { accountFilters, accountGroup, balanceTotals, currentBalance, formatAccountMoney, type AccountFilter } from "./linkedAccountData";
 import { useSavedAccounts } from "./useSavedAccounts";
@@ -271,13 +272,13 @@ export default function Accounts({ connectOnOpen = false }: { connectOnOpen?: bo
     <header className="fca-heading">
       <div><h1>Your accounts</h1><p className="fca-muted">A clear view of your connected accounts and balances.</p></div>
       {accounts.length > 0 && <div className="fca-heading-actions">
-        <button type="button" className="fca-back" disabled={loading} onClick={reload}>{loading ? "Refreshing…" : "Refresh accounts"}</button>
+        <RetryButton className="fca-back" loading={loading} onClick={reload} loadingLabel="Refreshing accounts…">Refresh accounts</RetryButton>
       </div>}
     </header>
 
     {loading && <p className="fca-muted fca-feedback" role="status">Loading your linked accounts…</p>}
     {error && <section className="fca-card fca-feedback" role="alert">
-      <p>{error}</p><button type="button" className="fca-connect" onClick={reload}>Retry</button>
+      <p>{error}</p><RetryButton className="fca-connect" onClick={reload} loading={loading} loadingLabel="Loading accounts…">Retry</RetryButton>
     </section>}
 
     {!loading && !error && accounts.length === 0 && <section className="fca-card fca-empty-state" aria-labelledby="fca-no-accounts">

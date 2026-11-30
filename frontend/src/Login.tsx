@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { useState, type FormEvent } from 'react';
 import '@fontsource-variable/inter';
 import AuthBrand from './AuthBrand';
@@ -44,7 +45,7 @@ export default function Login({ onSubmit, onCreateAccount, onForgotPassword, onH
       await onSubmit({ email, password });
       (form.elements.namedItem('password') as HTMLInputElement).value = '';
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to log in. Please try again.');
+      setError(requestError(cause, 'Unable to log in.'));
     } finally { setBusy(false); }
   }
 

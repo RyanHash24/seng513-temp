@@ -1,3 +1,5 @@
+import RetryButton from './RetryButton';
+import { requestError } from './requestError';
 import { useEffect, useState } from 'react';
 import { usePlaidLink } from 'react-plaid-link';
 import { plaidRequest, type PlaidEnvironment, type PlaidStatus } from './plaid';
@@ -14,10 +16,11 @@ export default function PlaidConnectButton({ onConnected, className = 'settings-
   const [pending, setPending] = useState<Completion | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
   const [bankImport, setBankImport] = useState<BankImport | null>(null);
 
   async function importTransactions(bank: BankImport) {
-    setBusy(true);
+    setBusy(true); setFailed(false);
     setBankImport(bank);
     setMessage('Bank connected. Importing transactions…');
     try {
@@ -30,14 +33,15 @@ export default function PlaidConnectButton({ onConnected, className = 'settings-
       setBankImport(null);
       setMessage('Bank connected. Available transactions imported.');
       onConnected?.();
-    } catch {
-      setMessage('Your accounts are connected. The transaction import failed. Retry here or sync from Activity.');
+    } catch (cause) {
+      setFailed(true);
+      setMessage(requestError(cause, 'Your accounts are connected, but bank transactions could not be imported.'));
     } finally {
       setBusy(false);
     }
   }
   async function finish(completion: Completion) {
-    setBusy(true); setMessage(connectionId ? 'Confirming account access…' : 'Saving linked accounts…');
+    setBusy(true); setFailed(false); setMessage(connectionId ? 'Confirming account access…' : 'Saving linked accounts…');
     try {
       const { importBankHistory, ...request } = completion;
       const saved = await plaidRequest<{ connectionId: string }>(connectionId ? 'update' : 'exchange', completion.environment, { body: request });
@@ -51,7 +55,8 @@ export default function PlaidConnectButton({ onConnected, className = 'settings-
       onConnected?.();
     } catch (cause) {
       if (cause instanceof Error && 'connectionId' in cause && cause.connectionId) setPending(null);
-      setMessage(cause instanceof Error ? cause.message : 'Unable to save your bank connection.');
+      setFailed(true);
+      setMessage(requestError(cause, 'Unable to confirm your bank connection was saved.'));
     }
     finally { setSession(null); setBusy(false); }
   }
@@ -61,40 +66,39 @@ export default function PlaidConnectButton({ onConnected, className = 'settings-
       if (!session) return;
       const completion: Completion = { sessionId: session.id, environment: session.environment,
         importBankHistory: !connectionId && !product && metadata.accounts.some(account => account.type !== 'investment'),
-        ...(connectionId ? {} : { publicToken, accountIds: metadata.accounts.map(account => account.id) }) };
+        ...(connectionId ? {} : { publicToken }),
+        ...(metadata.accounts.length ? { accountIds: metadata.accounts.map(account => account.id) } : {}) };
       setPending(completion);
       await finish(completion);
     },
     onExit: cause => {
-      setSession(null); setBusy(false);
+      setSession(null); setBusy(false); setFailed(!!cause);
       setMessage(cause ? 'Bank linking could not be completed. Please try again.' : 'Bank linking cancelled.');
     },
   });
   useEffect(() => { if (session && ready) open(); }, [session, ready, open]);
   async function start() {
     if (!status?.configured) return;
-    setBusy(true); setMessage(''); setSession(null); setPending(null);
+    setBusy(true); setFailed(false); setMessage(''); setSession(null); setPending(null);
     try {
       const data = await plaidRequest<{ linkToken: string; sessionId: string }>('link-token', status.environment,
         { body: { ...(connectionId ? { connectionId } : {}), ...(product ? { product } : {}) } });
       setSession({ token: data.linkToken, id: data.sessionId, environment: status.environment });
     }
-    catch (cause) { setMessage(cause instanceof Error ? cause.message : 'Unable to start bank linking.'); setBusy(false); }
+    catch (cause) { setFailed(true); setMessage(requestError(cause, connectionId ? 'Unable to reconnect your bank.' : 'Unable to start bank linking.')); setBusy(false); }
   }
   if (bankImport) return <div>
-    <p role="status">{message}</p>
-    {!busy && <>
-      <button type="button" className={className} onClick={() => void importTransactions(bankImport)}>Retry import</button>
-      <button type="button" className={className} onClick={() => { setBankImport(null); onConnected?.(); }}>Continue</button>
-    </>}
+    <p role={failed ? 'alert' : 'status'}>{message}</p>
+    <RetryButton className={className} loading={busy} loadingLabel="Importing transactions…" onClick={() => void importTransactions(bankImport)}>Retry import</RetryButton>
+    {!busy && <button type="button" className={className} onClick={() => { setBankImport(null); onConnected?.(); }}>Continue</button>}
   </div>;
   return <div>
     {!suppliedStatus && status && <p>{status.environment === 'sandbox' ? 'Sandbox · Test bank connections' : 'Live bank connections'}</p>}
     <button className={className} type="button" onClick={() => void start()} disabled={!status?.configured || (busy && !error)}>
       {busy && !error ? 'Connecting…' : connectionId ? product === 'investments' ? 'Enable investment activity' : 'Reconnect' : product === 'investments' ? 'Connect an investment account' : status?.environment === 'production' ? 'Connect a real bank' : 'Connect with Plaid'}
     </button>
-    {pending && !busy && <button type="button" className={className} onClick={() => void finish(pending)}>Retry saving</button>}
-    {error ? <p role="alert">Unable to load Plaid. Check your connection and try again.</p> : message && <p role="status">{message}</p>}
+    {pending && <RetryButton className={className} loading={busy} loadingLabel="Saving accounts…" onClick={() => void finish(pending)}>Retry saving</RetryButton>}
+    {error ? <p role="alert">Unable to load Plaid. Check your connection and try again.</p> : message && <p role={failed ? 'alert' : 'status'}>{message}</p>}
     {configurationError && <p role="alert">{configurationError}</p>}
     {status && !status.configured && <p role="status">Bank connections are not enabled for this environment.</p>}
   </div>;

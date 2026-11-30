@@ -1,3 +1,4 @@
+import RetryButton from './RetryButton';
 import { useState } from 'react';
 import activityIcon from './assets/navigation/activity.svg';
 import groceriesIcon from './assets/overview/groceries.svg';
@@ -35,7 +36,7 @@ function ImportedActivity({
   const period = { start: filters.start, end: filters.end };
   const feed = useActivityTransactions(userId, saved.status, period);
   const transactions = filterActivity(feed.transactions, saved.accounts, filters);
-  const loading = saved.loading || feed.loading;
+  const loading = saved.loading || (!!saved.status?.configured && feed.loading);
   const error = saved.error || feed.error;
   const categoryOptions = [
     ...new Set([
@@ -124,7 +125,7 @@ function ImportedActivity({
         <section
           className="fcat-card"
           aria-labelledby="activity-list-title"
-          aria-busy={loading && !error}
+          aria-busy={loading}
         >
           <header className="fcat-card-header">
             <h2 id="activity-list-title">Transactions</h2>
@@ -138,17 +139,17 @@ function ImportedActivity({
                   })}
                 </span>
               )}
-              <button type="button" onClick={reload} disabled={loading && !error}>
+              <RetryButton onClick={reload} loading={loading} loadingLabel="Refreshing…">
                 Refresh
-              </button>
+              </RetryButton>
             </div>
           </header>
           <div className="fcat-scroll" tabIndex={0} role="region" aria-label="Transaction list">
             {error ? (
-              <div className="fcat-message" role="alert">
+              <div className="fcat-message fcat-error" role="alert">
                 <h3>Unable to load activity</h3>
                 <p>{error}</p>
-                <button onClick={reload}>Retry</button>
+                <RetryButton onClick={reload} loading={loading} loadingLabel="Loading activity…">Retry</RetryButton>
               </div>
             ) : loading ? (
               <p className="fcat-message" role="status">
