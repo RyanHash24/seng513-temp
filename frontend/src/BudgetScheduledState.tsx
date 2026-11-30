@@ -7,8 +7,8 @@ const dateFormat = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'nume
 const shortDate = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const currency = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
-export default function BudgetScheduledState({ plan, onEdit, onReplace, children }: {
-  children?: ReactNode; plan: BudgetPlan; onEdit: () => void; onReplace: () => void;
+export default function BudgetScheduledState({ plan, onEdit, children }: {
+  children?: ReactNode; plan: BudgetPlan; onEdit: () => void;
 }) {
   const today = currentDay();
   const cycle = getBudgetCycle(plan.start, today);
@@ -23,7 +23,6 @@ export default function BudgetScheduledState({ plan, onEdit, onReplace, children
       <p>Check back on your start day to track spending. Purchases before that date won’t count toward this plan.</p>
       <p className="budget-scheduled-total">Total allocated this cycle · {currency.format(allocated / 100)}</p>
       <button type="button" className="budget-scheduled-edit" onClick={onEdit}>Edit plan</button>
-      <button type="button" className="budget-scheduled-replace" onClick={onReplace}>Create a replacement plan</button>
     </section>
     {children}
   </div>;

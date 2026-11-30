@@ -17,6 +17,8 @@ async function requestPlan(userId: string, options: RequestInit = {}, path = '')
   if (!response.ok || !data || !['sandbox', 'production'].includes(data.environment) ||
     !Number.isSafeInteger(data.revision) || (data.revision === 0 ? data.plan !== null : !data.plan))
     throw Object.assign(new Error(data?.error || 'Your budget could not be confirmed. Please try again.'), { status: response.status });
+  // Older saved replacement drafts now continue through the standard edit flow.
+  if (data.draft?.editor?.mode === 'replace') data.draft.editor.mode = 'edit';
   return data;
 }
 

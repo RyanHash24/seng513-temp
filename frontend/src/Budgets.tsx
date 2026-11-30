@@ -447,7 +447,7 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
     planError={planError} cycleLabel={getCycle(editor.start).label} previousPlan={plan}
     onSaveDraft={() => void changeDraft()} draftBlocked={!!stale || (!!snapshot.draft && !editor.draftId)}
     onChange={updateEditor} onSave={savePlan} onCancel={() => setEditor(null)}
-    onConnectAccount={onConnectAccount} onRetry={reload} onReplace={() => openEditor("replace")}
+    onConnectAccount={onConnectAccount} onRetry={reload}
   />;
 
   if (retryNotice) return <div className="budgets-page">{retryNotice}</div>;
@@ -472,7 +472,7 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
     {plan && <BudgetHistory userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />}</>;
   if (!plan) return <BudgetEmptyState onCreatePlan={() => openEditor('create')} loadError={error} onRetry={reload} loading={loading}>{draftNotice}{report}</BudgetEmptyState>;
 
-  if (cycle?.scheduled) return <BudgetScheduledState plan={plan} onEdit={() => openEditor("edit")} onReplace={() => openEditor("replace")}>{draftNotice}{report}</BudgetScheduledState>;
+  if (cycle?.scheduled) return <BudgetScheduledState plan={plan} onEdit={() => openEditor("edit")}>{draftNotice}{report}</BudgetScheduledState>;
 
   return (
     <div className="budgets-page">

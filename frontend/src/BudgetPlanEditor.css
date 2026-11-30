@@ -23,8 +23,23 @@
 .plan-budget-card { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 108px; padding: 24px; }
 .budgets-page .plan-budget-card h2, .budgets-page .plan-section-heading h2, .budgets-page .plan-glance h2 { font-size: 18px; font-weight: 600; line-height: 26px; }
 .plan-budget-card p { margin-top: 4px; color: var(--budget-muted); font-size: 14px; line-height: 20px; }
-.budgets-page .plan-amount-button { display: block; flex-shrink: 0; width: 132px; min-height: 40px; padding: 9px 12px; background: var(--budget-surface); color: var(--budget-text); text-align: right; font-size: 13px; font-weight: 500; line-height: 20px; }
-.plan-budget-card .plan-amount-button { width: 152px; }
+.plan-inline-amount { position: relative; display: flex; align-items: center; flex-shrink: 0; width: 132px; min-width: 0; color: var(--budget-muted); font-size: 13px; }
+.plan-inline-amount > span { position: absolute; left: 12px; pointer-events: none; }
+.plan-inline-amount input { width: 100%; min-width: 0; min-height: 40px; padding: 9px 12px 9px 26px; border: 1px solid var(--budget-border); border-radius: 8px; background: var(--budget-surface); color: var(--budget-text); font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
+.plan-inline-amount input:disabled { opacity: .55; cursor: not-allowed; }
+.plan-inline-amount input[aria-invalid="true"] { border-color: var(--budget-red); }
+.plan-budget-amount-card { flex-wrap: wrap; }
+.plan-budget-amount-card > div:first-child { flex: 1; min-width: 200px; }
+.plan-budget-amount-card > .plan-inline-amount { width: 152px; }
+.plan-amount-preview { min-width: 0; margin: 0 16px 16px; padding: 16px; border: 1px solid var(--budget-border); border-radius: 10px; background: var(--fc-selected, #163d2a); color: var(--budget-text); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.plan-budget-amount-card > .plan-amount-preview { flex: 1 0 100%; margin: 0; }
+.plan-amount-preview p { margin-top: 6px; }
+.plan-amount-hint { color: var(--budget-muted); font-size: 12px; }
+.plan-amount-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.plan-move-money { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--budget-border); }
+.plan-move-money label { display: grid; gap: 8px; }
+.plan-move-money select { width: 100%; min-width: 0; min-height: 44px; padding: 10px; border: 1px solid var(--budget-border); border-radius: 8px; background: var(--budget-surface); color: var(--budget-text); font: inherit; }
+.plan-move-money > button { justify-self: start; }
 .plan-categories { display: grid; gap: 12px; }
 .plan-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; }
 .plan-section-heading p { margin-top: 4px; color: var(--budget-muted); font-size: 12px; line-height: 18px; }
@@ -56,7 +71,7 @@
 .plan-total small { font-size: 12px; }
 .plan-total > span { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
 .plan-total strong { color: var(--budget-text); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.plan-editor-aside { display: grid; gap: 20px; min-width: 0; }
+.plan-editor-aside { position: sticky; top: 16px; z-index: 5; display: grid; gap: 20px; min-width: 0; max-height: calc(100dvh - 160px); overflow-y: auto; overscroll-behavior: contain; border-radius: 12px; }
 .plan-glance { display: grid; gap: 16px; padding: 24px; background: var(--fc-selected, #163d2a); }
 .plan-unassigned { display: grid; gap: 4px; }
 .plan-unassigned > span { color: var(--budget-green); font-size: 11px; font-weight: 600; line-height: 16px; }
@@ -68,7 +83,8 @@
 .plan-glance-totals strong { font-size: 13px; font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
 .plan-guidance { padding: 8px; color: var(--budget-muted); font-size: 12px; line-height: 18px; }
 .plan-overallocated .plan-unassigned :is(span, p), .plan-error { color: var(--budget-red); }
-.plan-save-footer { display: flex; align-items: center; gap: 16px; min-height: 76px; margin-top: 24px; padding: 16px; }
+.plan-save-footer { position: sticky; bottom: 16px; z-index: 10; display: flex; align-items: center; gap: 16px; min-height: 76px; margin-top: 24px; padding: 16px; box-shadow: 0 -8px 24px rgb(0 0 0 / 12%); }
+.plan-editor-stack :is(button, input) { scroll-margin-bottom: 160px; }
 .plan-save-footer > div { flex: 1; min-width: 0; }
 .plan-save-footer p { font-size: 13px; font-weight: 500; line-height: 20px; }
 .plan-save-footer small { color: var(--budget-muted); font-size: 12px; line-height: 18px; }
@@ -77,25 +93,9 @@
 .plan-dialog { position: fixed; inset: 0; width: min(350px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); margin: auto; padding: 24px; overflow-y: auto; border: 1px solid var(--budget-border); border-radius: 16px; background: var(--budget-surface); color: var(--budget-text); color-scheme: var(--fc-color-scheme, dark); font-family: inherit; }
 .plan-dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .plan-dialog h2 { font-size: 20px; font-weight: 600; line-height: 28px; }
-.plan-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.plan-dialog-heading h2 { font-size: 18px; line-height: 26px; }
-.plan-dialog-heading button { min-height: 32px; padding: 4px 0; border: 0; font-size: 12px; }
-.plan-amount-entry { display: flex; align-items: center; gap: 4px; margin: 20px 0 12px; padding: 12px; border: 1px solid var(--budget-border); border-radius: 8px; font-size: 30px; font-weight: 600; }
-.plan-amount-entry input { width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; }
-.plan-amount-entry > span:last-child { color: var(--budget-muted); font-size: 12px; }
 .plan-dialog .plan-dialog-note { color: var(--budget-muted); font-size: 12px; line-height: 18px; }
-.plan-keypad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 20px 0; }
-.plan-keypad button { min-height: 48px; padding: 10px; background: var(--budget-background); color: var(--budget-text); font-size: 20px; font-weight: 500; }
-.plan-keypad button:last-child { font-size: 12px; }
-.plan-dialog .plan-dialog-apply, .plan-dialog .plan-dialog-cancel { display: block; width: 100%; }
+.plan-dialog .plan-dialog-cancel { display: block; width: 100%; }
 .plan-dialog .plan-dialog-cancel { margin-top: 8px; border-color: transparent; }
-.plan-replacement-confirmation { display: grid; gap: 16px; }
-.plan-replacement-confirmation > p { color: var(--budget-muted); font-size: 14px; line-height: 21px; }
-.plan-replacement-confirmation dl { display: grid; gap: 4px; margin: 0; padding: 16px 0; border-block: 1px solid var(--budget-border); font-size: 13px; line-height: 20px; }
-.plan-replacement-confirmation dt { color: var(--budget-muted); }
-.plan-replacement-confirmation dd { margin: 0 0 8px; font-variant-numeric: tabular-nums; }
-.plan-replacement-confirmation dd:last-child { margin-bottom: 0; }
-.plan-replacement-confirmation .plan-dialog-cancel { margin: 0; }
 .plan-calendar-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 8px; font-size: 13px; }
 .plan-calendar-heading button { width: 36px; min-height: 36px; padding: 0; border-color: transparent; font-size: 24px; }
 .plan-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 16px; }
@@ -122,7 +122,7 @@
 .plan-catalogue-footer p + p { margin-top: 4px; }
 .plan-catalogue-footer .plan-primary { min-width: 120px; }
 @media (max-width: 1100px) { .plan-editor-columns { grid-template-columns: minmax(0, 1fr) 280px; } .plan-budget-card { flex-wrap: wrap; gap: 12px; } }
-@media (max-width: 900px) { .plan-editor-columns { grid-template-columns: minmax(0, 1fr); } .plan-editor-aside { grid-row: 1; } .plan-glance { gap: 12px; } .plan-editor-aside .plan-guidance { display: none; } }
+@media (max-width: 900px) { .plan-editor-columns { grid-template-columns: minmax(0, 1fr); } .plan-editor-aside { grid-row: 1; max-height: min(280px, 35dvh); } .plan-glance { gap: 12px; } .plan-editor-aside .plan-guidance { display: none; } }
 @media (max-width: 700px) {
   .budgets-page.plan-editor { padding: 24px 20px; }
   .plan-editor-heading { align-items: start; flex-direction: column; gap: 12px; }
@@ -130,10 +130,14 @@
   .plan-month { width: auto; min-height: 32px; padding: 4px 10px; }
   .plan-category-card > header { display: grid; grid-template-columns: minmax(0, 1fr) 36px 36px; gap: 8px 4px; padding: 12px; }
   .plan-category-card .plan-category-name { grid-column: 1 / -1; }
-  .plan-category-card > header > .plan-amount-button { width: 100%; text-align: left; }
+  .plan-category-card > header > .plan-inline-amount { width: 100%; }
   .plan-expense-row { gap: 4px; padding: 4px 12px 4px 24px; }
+  .plan-expense-row .plan-inline-amount { width: 112px; }
+  .plan-amount-preview { margin-inline: 12px; padding: 12px; }
+  .plan-amount-actions > button, .plan-move-money > button { width: 100%; }
   .plan-section-heading { align-items: start; flex-wrap: wrap; gap: 4px; }
-  .plan-save-footer { flex-wrap: wrap; gap: 8px; }
+  .plan-save-footer { bottom: calc(84px + env(safe-area-inset-bottom)); flex-wrap: wrap; gap: 8px; }
+  .plan-editor-stack :is(button, input) { scroll-margin-bottom: calc(280px + env(safe-area-inset-bottom)); }
   .plan-save-footer > div { flex-basis: 100%; }
   .budgets-page .plan-save-footer > button { flex: 1; min-width: 0; }
   .plan-dialog-wide { width: calc(100vw - 24px); padding: 16px; }
@@ -142,6 +146,7 @@
   .plan-catalogue-footer { flex-wrap: wrap; gap: 12px; }
   .plan-catalogue-footer .plan-primary { width: 100%; }
 }
+
 
 @media (prefers-reduced-motion: reduce) {
   .plan-category-collapse, .plan-icon-button[aria-expanded] img { transition: none; }
