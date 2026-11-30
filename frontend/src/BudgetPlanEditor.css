@@ -41,6 +41,11 @@
 .plan-category-name small { color: var(--budget-muted); font-size: 12px; font-weight: 400; line-height: 18px; }
 .budgets-page .plan-icon-button { display: grid; place-items: center; flex-shrink: 0; width: 36px; height: 36px; min-height: 36px; padding: 0; border-color: transparent; }
 .plan-icon-button img { display: block; flex-shrink: 0; }
+.plan-icon-button[aria-expanded] img { transition: transform 240ms ease; }
+.plan-icon-button[aria-expanded="true"] img { transform: rotate(180deg); }
+.plan-category-collapse { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 240ms ease, opacity 180ms ease; }
+.plan-category-collapse[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.plan-category-collapse-content { min-height: 0; overflow: hidden; }
 .fc-shell[data-theme="light"] .plan-icon-button img { filter: brightness(.35); }
 .plan-expenses { border-top: 1px solid var(--budget-border); }
 .plan-expense-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 20px 4px 64px; font-size: 13px; font-weight: 500; line-height: 20px; }
@@ -136,4 +141,8 @@
   .plan-catalogue-intro { flex-direction: column; gap: 4px; }
   .plan-catalogue-footer { flex-wrap: wrap; gap: 12px; }
   .plan-catalogue-footer .plan-primary { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-category-collapse, .plan-icon-button[aria-expanded] img { transition: none; }
 }

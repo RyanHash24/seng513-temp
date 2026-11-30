@@ -11,7 +11,6 @@
 .fc-plan-back { justify-self: start; padding: 0; border: 0; background: transparent; color: var(--fc-muted); font: inherit; font-size: 13px; line-height: 20px; cursor: pointer; }
 .fc-plan-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 16px; border: 1px solid var(--fc-border); border-radius: 8px; background: transparent; color: var(--fc-text); font: inherit; font-size: 13px; font-weight: 600; line-height: 20px; text-align: center; cursor: pointer; }
 .fc-plan-button:disabled { opacity: .65; cursor: not-allowed; }
-.fc-plan-button:hover:not(:disabled) { border-color: var(--fc-accent); }
 .fc-plans :is(button, summary):focus-visible, .fc-plan-current button:focus-visible, .fc-plan-upgrade-dialog button:focus-visible { outline: 2px solid var(--fc-accent); outline-offset: 3px; }
 .fc-plan-primary { background: var(--fc-accent); border-color: var(--fc-accent); color: var(--fc-on-accent); }
 .fc-plan-current { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--fc-border); border-radius: 12px; background: var(--fc-surface); }

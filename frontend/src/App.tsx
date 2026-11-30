@@ -1,6 +1,8 @@
 import { requestError } from './requestError';
 import { useEffect, useRef, useState } from "react";
 import "@fontsource-variable/inter";
+import "./ButtonFeedback.css";
+import "./PageTransitions.css";
 import Accounts from "./Accounts";
 import Budgets from "./Budgets";
 import BusinessReports from "./BusinessReports";
@@ -154,9 +156,11 @@ const styles = `
     height: 100vh;
     height: 100dvh;
     padding: 32px 16px 20px;
+    overflow-x: hidden;
     overflow-y: auto;
     border-right: 1px solid var(--fc-border);
     background: var(--fc-sidebar);
+    transition: flex-basis 260ms ease, padding-inline 260ms ease;
   }
 
   .fc-brand-row, .fc-brand {
@@ -165,13 +169,17 @@ const styles = `
     gap: 8px;
   }
 
-  .fc-brand-row { flex: 0 0 40px; }
+  .fc-brand-row { flex: 0 0 40px; transition: gap 260ms ease; }
 
   .fc-brand {
     flex: 1;
     min-width: 0;
     font-size: 23px;
     line-height: 1.45;
+    max-width: 160px;
+    overflow: hidden;
+    white-space: nowrap;
+    transition: max-width 260ms ease, opacity 160ms ease;
   }
 
   .fc-brand img { width: 28px; height: 32px; object-fit: contain; }
@@ -228,7 +236,20 @@ const styles = `
     background: transparent;
     color: var(--fc-muted);
     text-align: left;
+    transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, gap 260ms ease, padding-inline 260ms ease;
   }
+
+  .fc-sidebar .fc-long-label {
+    min-width: 0;
+    max-width: 192px;
+    overflow: hidden;
+    opacity: 1;
+    transition: max-width 260ms ease, opacity 160ms ease;
+  }
+
+  .fc-sidebar .fc-nav-button .fc-long-label { white-space: nowrap; }
+
+  .fc-collapse-icon { transition: transform 260ms ease; }
 
   .fc-shell .fc-nav-button[aria-current="page"] {
     background: var(--fc-selected);
@@ -236,7 +257,25 @@ const styles = `
     font-weight: 600;
   }
 
-  .fc-shell .fc-control:hover { border-color: var(--fc-accent); }
+  .fc-shell :is(.fc-settings-button, .fc-profile-button) {
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .fc-shell .fc-nav-button:not([aria-current="page"]):hover {
+      background-color: var(--fc-subtle);
+      color: var(--fc-text);
+      border-color: transparent;
+    }
+    .fc-shell .fc-profile-row :is(.fc-settings-button, .fc-profile-button):hover {
+      background-color: var(--fc-subtle);
+      border-color: transparent;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fc-shell :is(.fc-nav-button, .fc-sidebar, .fc-brand-row, .fc-brand, .fc-long-label, .fc-collapse-icon, .fc-settings-button, .fc-profile-button) { transition: none; }
+  }
 
   .fc-shell .fc-control:focus-visible,
   .fc-shell input:focus-visible,
@@ -310,10 +349,10 @@ const styles = `
   }
 
   .fc-collapsed .fc-sidebar { flex-basis: 72px; padding-inline: 8px; }
-  .fc-collapsed .fc-brand-row { justify-content: center; }
+  .fc-collapsed .fc-brand-row { justify-content: center; gap: 0; }
 
   .fc-collapsed .fc-brand,
-  .fc-collapsed .fc-sidebar .fc-long-label { display: none; }
+  .fc-collapsed .fc-sidebar .fc-long-label { max-width: 0; opacity: 0; pointer-events: none; }
 
   .fc-collapsed .fc-collapse-icon { transform: rotate(180deg); }
   .fc-short-label { display: none; }
@@ -322,6 +361,7 @@ const styles = `
   .fc-collapsed .fc-sidebar .fc-nav-button,
   .fc-collapsed .fc-profile-button {
     justify-content: center;
+    gap: 0;
     padding-inline: 4px;
   }
 
@@ -329,8 +369,11 @@ const styles = `
 
   .fc-collapsed .fc-sidebar .fc-plan-link {
     justify-content: center;
+    gap: 0;
     padding-inline: 4px;
   }
+
+  .fc-collapsed .fc-plan-link .fc-long-label { max-height: 0; padding-block: 0; }
 
   .fc-main { flex: 1; min-width: 0; }
 
@@ -616,7 +659,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
 
             <button
               type="button"
-              className="fc-control fc-icon-button"
+              className="fc-control fc-icon-button fc-settings-button"
               aria-label="Settings"
               title="Settings"
               aria-current={page === "settings" ? "page" : undefined}
@@ -764,6 +807,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
           </section>
         )}
 
+        <div className="fc-page-transition" key={page} data-page={page}>
         {page === "dashboard" && (
           <WorkspaceOverview
             user={planAccount}
@@ -802,6 +846,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
             onThemeChange={setTheme}
           />
         )}
+        </div>
       </main>
 
       <nav className="fc-navigation fc-nav-mobile" aria-label="Mobile navigation">

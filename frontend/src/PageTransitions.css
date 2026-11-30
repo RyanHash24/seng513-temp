@@ -1,0 +1,28 @@
+.fc-page-transition {
+  min-width: 0;
+  animation: fc-page-enter 260ms ease-out backwards;
+}
+
+/* Keep Activity's transaction list constrained to the available screen height. */
+.fc-main-activity > .fc-page-transition {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.fc-section-transition { animation: fc-section-enter 220ms ease-out both; }
+
+@keyframes fc-page-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes fc-section-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fc-page-transition, .fc-section-transition { animation: none; }
+}

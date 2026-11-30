@@ -6,6 +6,7 @@ import Signup from './Signup';
 import ConnectBank from './ConnectBank';
 import AccountRecovery from './AccountRecovery';
 import Landing from './Landing';
+import './AuthGate.css';
 
 export default function AuthGate({ component: Component }: { component: ComponentType<{
   user: AuthUser; logout: () => Promise<void>; onAccountDeleted: (message: string) => void;
@@ -37,6 +38,13 @@ export default function AuthGate({ component: Component }: { component: Componen
     return window.location.hash.startsWith('#google-') ? 'login' : 'home';
   });
   const [notice, setNotice] = useState('');
+  const [animatePublicPage, setAnimatePublicPage] = useState(false);
+  function navigatePublicPage(next: 'home' | 'login' | 'signup') {
+    setAnimatePublicPage(true);
+    setScreen(next);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  const publicPageClass = `auth-screen${animatePublicPage ? ' auth-screen-animated' : ''}`;
   const authVersion = useRef(0);
   useEffect(() => {
     if (window.location.hash) window.history.replaceState(null,'',window.location.pathname + window.location.search);
@@ -78,21 +86,21 @@ export default function AuthGate({ component: Component }: { component: Componen
   if (checking) return <main className="login-page" role="status">Checking your login…</main>;
   if (flow) return <AccountRecovery key={flow} mode={flow} token={link.get(flow)||undefined} onBack={closeFlow} onVerified={refresh} logout={logout} />;
   if (user && !user.emailVerified) return <AccountRecovery mode='pending' user={user} onBack={closeFlow} onVerified={refresh} logout={logout} />;
-  if (user && screen === 'connect') return <ConnectBank onContinue={() => setScreen('login')} />;
-  if (!user && screen === 'home') return <Landing onLogin={() => setScreen('login')} onSignup={() => setScreen('signup')} />;
-  if (!user && screen === 'signup') return <Signup onBack={() => setScreen('login')} onSubmit={async credentials => {
+  if (user && screen === 'connect') return <div className="auth-screen auth-screen-animated" key="connect"><ConnectBank onContinue={() => setScreen('login')} /></div>;
+  if (!user && screen === 'home') return <div className={publicPageClass} key="home"><Landing onLogin={() => navigatePublicPage('login')} onSignup={() => navigatePublicPage('signup')} /></div>;
+  if (!user && screen === 'signup') return <div className={publicPageClass} key="signup"><Signup onBack={() => navigatePublicPage('login')} onSubmit={async credentials => {
     const nextUser = await readUser(await authRequest('signup', credentials));
     authVersion.current++;
     setUser(nextUser);
     setNotice('');
     setScreen('connect');
-  }} onHome={() => setScreen('home')} />;
-  if (!user) return <Login onHome={() => setScreen('home')} afterLogout={window.history.state?.finClearSignedOut === true} initialNotice={notice} onForgotPassword={()=>setFlow('forgot')} onCreateAccount={() => setScreen('signup')} onSubmit={async credentials => {
+  }} onHome={() => navigatePublicPage('home')} /></div>;
+  if (!user) return <div className={publicPageClass} key="login"><Login onHome={() => navigatePublicPage('home')} afterLogout={window.history.state?.finClearSignedOut === true} initialNotice={notice} onForgotPassword={()=>setFlow('forgot')} onCreateAccount={() => navigatePublicPage('signup')} onSubmit={async credentials => {
     const nextUser = await readUser(await authRequest('login', credentials));
     authVersion.current++;
     setUser(nextUser);
     setNotice('');
-  }} initialError={error} />;
+  }} initialError={error} /></div>;
   function endSession(message: string) {
     authVersion.current++;
     setUser(null);

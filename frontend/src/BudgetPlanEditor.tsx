@@ -5,7 +5,6 @@ import { budgetCatalogue } from './budgetCatalogue';
 import { allocationError, scaleTargets, setExpenseAmount, type DraftCategory, type PlanEditorState } from './budgetEditorState';
 import type { BudgetPlan } from './budgetState';
 import deleteIcon from './assets/budget/delete.svg';
-import upIcon from './assets/budget/chevron-up.svg';
 import downIcon from './assets/budget/chevron-down.svg';
 import './BudgetPlanEditor.css';
 
@@ -38,6 +37,12 @@ type Props = {
   onRetry: () => void;
   onReplace: () => void;
 };
+
+function PlanCollapse({ open, id, children }: { open: boolean; id: string; children: ReactNode }) {
+  return <div className="plan-category-collapse" data-open={open} id={id} aria-hidden={!open} inert={!open}>
+    <div className="plan-category-collapse-content">{children}</div>
+  </div>;
+}
 
 function Modal({ title, wide = false, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -118,12 +123,13 @@ function Catalogue({ categories, onChange, onClose, focusCategory }: { categorie
     <header className="plan-catalogue-heading"><div><h2>Choose categories &amp; expenses</h2><p className="plan-dialog-note">Build a plan that fits your life, with or without linked accounts.</p></div><button type="button" onClick={onClose}>Close</button></header>
     <div className="plan-catalogue-intro"><span>Select a category, or expand it to choose expenses.</span><strong>Browse all categories</strong></div>
     <div className="plan-catalogue-list">
-      {budgetCatalogue.map(category => {
+      {budgetCatalogue.map((category, index) => {
         const selected = categories.find(c => c.name === category.name);
         const open = expanded.includes(category.name);
+        const expensesId = `plan-catalogue-expenses-${index}`;
         return <section className="plan-catalogue-category" key={category.name}>
-          <header><label><input type="checkbox" checked={!!selected} onChange={event => toggleCategory(category.name, event.currentTarget.checked)} /><span><strong>{category.name}</strong><small>{category.description}</small></span></label><button type="button" className="plan-icon-button" aria-label={`${open ? 'Collapse' : 'Expand'} ${category.name} expenses`} aria-expanded={open} onClick={() => setExpanded(current => open ? current.filter(name => name !== category.name) : [...current, category.name])}><img src={open ? upIcon : downIcon} alt="" /></button></header>
-          {open && <div className="plan-catalogue-expenses">{[...new Set([...category.expenses, 'Other spending'])].map(expense => <label key={expense}><input type="checkbox" checked={!!selected?.targets?.some(t => t.name === expense)} onChange={event => toggleExpense(category.name, expense, event.currentTarget.checked)} /><span>{expense}</span></label>)}</div>}
+          <header><label><input type="checkbox" checked={!!selected} onChange={event => toggleCategory(category.name, event.currentTarget.checked)} /><span><strong>{category.name}</strong><small>{category.description}</small></span></label><button type="button" className="plan-icon-button" aria-label={`${open ? 'Collapse' : 'Expand'} ${category.name} expenses`} aria-expanded={open} aria-controls={expensesId} onClick={() => setExpanded(current => open ? current.filter(name => name !== category.name) : [...current, category.name])}><img src={downIcon} alt="" /></button></header>
+          <PlanCollapse open={open} id={expensesId}><div className="plan-catalogue-expenses">{[...new Set([...category.expenses, 'Other spending'])].map(expense => <label key={expense}><input type="checkbox" checked={!!selected?.targets?.some(t => t.name === expense)} onChange={event => toggleExpense(category.name, expense, event.currentTarget.checked)} /><span>{expense}</span></label>)}</div></PlanCollapse>
         </section>;
       })}
     </div>
@@ -178,8 +184,8 @@ export default function BudgetPlanEditor({ editor, accounts, loading, notice, sa
             {editor.categories.map(category => {
               const open = !collapsed.includes(category.id);
               return <section key={category.id} className="plan-category-card">
-                <header><button type="button" className="plan-category-name" aria-expanded={open} aria-controls={`plan-expenses-${category.id}`} onClick={() => setCollapsed(current => open ? [...current, category.id] : current.filter(id => id !== category.id))}><strong>{category.name}</strong><small>Monthly budget</small></button><button type="button" className="plan-amount-button" aria-label={`Change ${category.name} allocation, ${money(cents(category.allocation))}`} onClick={() => setAmountEdit({ title: category.name, value: category.allocation, categoryId: category.id })}>{money(cents(category.allocation))}</button><button type="button" className="plan-icon-button" aria-label={`Remove ${category.name}`} onClick={() => onChange({ categories: editor.categories.filter(c => c.id !== category.id) })}><img src={deleteIcon} alt="" /></button><button type="button" className="plan-icon-button" aria-label={`${open ? 'Collapse' : 'Expand'} ${category.name}`} aria-expanded={open} aria-controls={`plan-expenses-${category.id}`} onClick={() => setCollapsed(current => open ? [...current, category.id] : current.filter(id => id !== category.id))}><img src={open ? upIcon : downIcon} alt="" /></button></header>
-                {open && <div className="plan-expenses" id={`plan-expenses-${category.id}`}>{category.targets?.map(target => <div className="plan-expense-row" key={target.name}><span>{target.name}</span><button type="button" className="plan-amount-button" aria-label={`Change ${target.name} amount, ${expenseDollars.format(target.cents / 100)}`} onClick={() => setAmountEdit({ title: target.name, value: String(target.cents / 100), categoryId: category.id, expense: target.name })}>{expenseDollars.format(target.cents / 100)}</button><button type="button" className="plan-icon-button" aria-label={`Remove ${target.name} from ${category.name}`} onClick={() => { const targets = (category.targets ?? []).filter(t => t.name !== target.name); updateCategory({ ...category, targets, allocation: String(targets.reduce((sum, t) => sum + t.cents, 0) / 100) }); }}><img src={deleteIcon} alt="" /></button></div>)}<button type="button" className="plan-text-button plan-add-expense" onClick={() => openCatalogue(category.name)}>+ Add expense</button></div>}
+                <header><button type="button" className="plan-category-name" aria-expanded={open} aria-controls={`plan-expenses-${category.id}`} onClick={() => setCollapsed(current => open ? [...current, category.id] : current.filter(id => id !== category.id))}><strong>{category.name}</strong><small>Monthly budget</small></button><button type="button" className="plan-amount-button" aria-label={`Change ${category.name} allocation, ${money(cents(category.allocation))}`} onClick={() => setAmountEdit({ title: category.name, value: category.allocation, categoryId: category.id })}>{money(cents(category.allocation))}</button><button type="button" className="plan-icon-button" aria-label={`Remove ${category.name}`} onClick={() => onChange({ categories: editor.categories.filter(c => c.id !== category.id) })}><img src={deleteIcon} alt="" /></button><button type="button" className="plan-icon-button" aria-label={`${open ? 'Collapse' : 'Expand'} ${category.name}`} aria-expanded={open} aria-controls={`plan-expenses-${category.id}`} onClick={() => setCollapsed(current => open ? [...current, category.id] : current.filter(id => id !== category.id))}><img src={downIcon} alt="" /></button></header>
+                <PlanCollapse open={open} id={`plan-expenses-${category.id}`}><div className="plan-expenses">{category.targets?.map(target => <div className="plan-expense-row" key={target.name}><span>{target.name}</span><button type="button" className="plan-amount-button" aria-label={`Change ${target.name} amount, ${expenseDollars.format(target.cents / 100)}`} onClick={() => setAmountEdit({ title: target.name, value: String(target.cents / 100), categoryId: category.id, expense: target.name })}>{expenseDollars.format(target.cents / 100)}</button><button type="button" className="plan-icon-button" aria-label={`Remove ${target.name} from ${category.name}`} onClick={() => { const targets = (category.targets ?? []).filter(t => t.name !== target.name); updateCategory({ ...category, targets, allocation: String(targets.reduce((sum, t) => sum + t.cents, 0) / 100) }); }}><img src={deleteIcon} alt="" /></button></div>)}<button type="button" className="plan-text-button plan-add-expense" onClick={() => openCatalogue(category.name)}>+ Add expense</button></div></PlanCollapse>
               </section>;
             })}
             <button type="button" className="plan-add-category" onClick={() => openCatalogue()}>+ Add category</button>

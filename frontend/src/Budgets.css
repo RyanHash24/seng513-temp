@@ -161,10 +161,6 @@
   cursor: pointer;
 }
 
-.budgets-page button:hover:not(:disabled) {
-  border-color: currentColor;
-}
-
 .budgets-page :is(button, input, select, summary):focus-visible {
   outline: 2px solid var(--budget-green);
   outline-offset: 2px;

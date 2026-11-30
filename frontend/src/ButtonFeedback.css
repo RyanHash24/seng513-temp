@@ -1,0 +1,26 @@
+:is(.fc-shell, .login-page, .landing-page) {
+  --button-hover-brightness: 1.12;
+}
+
+:is(.fc-shell, .login-page, .landing-page)[data-theme="light"] {
+  --button-hover-brightness: .94;
+}
+
+/* Navigation and profile controls keep their existing background fades. */
+:is(.fc-shell, .login-page, .landing-page) button:where(:not(.fc-nav-button, .fc-settings-button, .fc-profile-button, .fc-settings-nav button, .budget-category-toggle)) {
+  transition: filter 160ms ease;
+}
+
+.login-page .login-google { --button-hover-brightness: .94; }
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.fc-shell, .login-page, .landing-page) button:where(:not(:disabled, [aria-disabled="true"], .fc-nav-button, .fc-settings-button, .fc-profile-button, .fc-settings-nav button, .budget-category-toggle)):hover {
+    filter: brightness(var(--button-hover-brightness));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.fc-shell, .login-page, .landing-page) button:where(:not(.fc-nav-button, .fc-settings-button, .fc-profile-button, .fc-settings-nav button, .budget-category-toggle)) {
+    transition: none;
+  }
+}

@@ -122,6 +122,7 @@ const styles = `
     border-color: transparent;
     color: var(--settings-muted);
     text-align: left;
+    transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
   }
 
   .fc-settings-nav button[aria-current="true"] {
@@ -130,7 +131,17 @@ const styles = `
     font-weight: 600;
   }
 
-  .fc-settings button:hover { border-color: var(--settings-accent); }
+  @media (hover: hover) and (pointer: fine) {
+    .fc-settings-nav button:not([aria-current="true"]):hover {
+      background-color: var(--settings-selected);
+      color: var(--fc-text, #eafaf0);
+      border-color: transparent;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fc-settings-nav button { transition: none; }
+  }
 
   .fc-settings :is(button, input, select):focus-visible {
     outline: 2px solid var(--settings-accent);
@@ -432,7 +443,7 @@ export default function Settings({
         ))}
       </nav>
 
-      <section className="fc-settings-panel" aria-labelledby="settings-panel-title">
+      <section className="fc-settings-panel fc-section-transition" key={section} aria-labelledby="settings-panel-title">
         <header>
           <h1 id="settings-panel-title">{title}</h1>
           <p className="fc-settings-description">{description}</p>

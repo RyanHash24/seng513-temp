@@ -38,7 +38,6 @@
 .landing-header .login-brand { position: static; font-size: 24px; gap: 12px; }
 .landing-login { display: flex; align-items: center; gap: 16px; color: var(--landing-muted); font-size: 14px; }
 .landing-login button { padding: 12px 16px; border: 1px solid var(--landing-border); border-radius: 8px; background: var(--landing-surface); color: var(--landing-text); font-weight: 600; }
-.landing-login button:hover { border-color: var(--landing-accent-text); }
 .landing-hero { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); align-items: center; gap: clamp(32px, 5.5vw, 88px); padding-block: 64px; }
 .landing-tag { display: inline-flex; width: fit-content; padding: 6px 9px; border-radius: 6px; background: var(--landing-tint); color: var(--landing-accent-text); font-size: 11px; font-weight: 600; }
 .landing-intro h1 { margin: 32px 0; font-size: clamp(44px, 4.8vw, 80px); line-height: 1.08; font-weight: 600; letter-spacing: -0.035em; }
