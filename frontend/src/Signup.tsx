@@ -13,7 +13,13 @@ function focusSignupError(element: HTMLParagraphElement | null) {
   element?.focus();
 }
 
-export default function Signup({ onSubmit, onBack, onHome }: { onSubmit: (credentials: SignupCredentials) => Promise<void>; onBack: () => void; onHome?: () => void }) {
+export default function Signup({ onSubmit, onLogin, onHome, onBack, backLabel }: {
+  onSubmit: (credentials: SignupCredentials) => Promise<void>;
+  onLogin: () => void;
+  onHome: () => void;
+  onBack: () => void;
+  backLabel: string;
+}) {
   const theme = useAuthTheme();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -47,12 +53,12 @@ export default function Signup({ onSubmit, onBack, onHome }: { onSubmit: (creden
   return <main className="login-page signup-page" data-theme={theme}>
       <AuthBrand onHome={onHome} />
     <header className="signup-mobile-heading">
-      <button type="button" className="login-link" onClick={onBack} disabled={busy}>Back</button>
+      <button type="button" className="login-link" onClick={onBack} disabled={busy}>{backLabel}</button>
       <span>FinClear · Step 1 of 3</span>
     </header>
     <div className="login-layout signup-layout">
       <section className="signup-introduction" aria-labelledby="signup-heading">
-        <div className="signup-progress-heading"><button type="button" className="login-link" onClick={onBack} disabled={busy}>← Back</button><span>Step 1 of 3</span></div>
+        <div className="signup-progress-heading"><button type="button" className="login-link" onClick={onBack} disabled={busy}>{backLabel}</button><span>Step 1 of 3</span></div>
         <div className="signup-progress" role="progressbar" aria-label="Account setup" aria-valuenow={1} aria-valuemin={0} aria-valuemax={3}><span /><span /><span /></div>
         <h1 id="signup-heading">Create your account</h1><p>Please fill out the information.</p>
       </section>
@@ -67,7 +73,7 @@ export default function Signup({ onSubmit, onBack, onHome }: { onSubmit: (creden
         <div className="signup-legal"><button className="login-link" type="button" onClick={() => setPolicy('privacy')}>Privacy Policy</button><button className="login-link" type="button" onClick={() => setPolicy('terms')}>Terms of Service</button></div>
         <button className="login-submit" type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Continue'}</button>
         <button className="login-google" type="button" disabled={busy} onClick={() => { setError(''); if (!acceptedTerms) { setError('Please accept the terms first.'); return; } void startGoogle('signup', true).catch(e => setError(e.message)); }}><span className="login-google-icon"><img src={google} alt="" /></span>Sign up with Google</button>
-        <button className="login-link signup-back" type="button" onClick={onBack} disabled={busy}>Already have an account? Log in</button>
+        <button className="login-link signup-back" type="button" onClick={onLogin} disabled={busy}>Already have an account? Log in</button>
         {notice && <p className="login-notice" role="status">{notice}</p>}
       </form>
     </div>

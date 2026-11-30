@@ -31,9 +31,7 @@ export default function Landing({ onLogin, onSignup }: { onLogin: () => void; on
           <div className="landing-budget-totals"><span>$2,040 spent</span><span>$3,600 planned</span></div>
         </div>
         <dl className="landing-finances">
-          <div><dt>Monthly income</dt><dd>$4,200</dd></div>
           <div><dt>Spending plan</dt><dd>$3,600</dd></div>
-          <div><dt>Reserved for saving</dt><dd>$600</dd></div>
         </dl>
         <p className="landing-example-note">Example data · CAD · Budget allowance, not your bank balance.</p>
       </section>

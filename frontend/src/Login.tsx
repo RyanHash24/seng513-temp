@@ -7,7 +7,7 @@ import './Login.css';
 import { startGoogle } from './auth';
 import { useAuthTheme } from './useAuthTheme';
 
-export default function Login({ onSubmit, onCreateAccount, onForgotPassword, onHome, afterLogout = false, initialError = '', initialNotice = '' }: {
+export default function Login({ onSubmit, onCreateAccount, onForgotPassword, onHome, onBack, backLabel = 'Back to home', afterLogout = false, initialError = '', initialNotice = '' }: {
   onSubmit: (credentials: { email: string; password: string }) => Promise<void>;
   afterLogout?: boolean;
   initialError?: string;
@@ -15,6 +15,8 @@ export default function Login({ onSubmit, onCreateAccount, onForgotPassword, onH
   onCreateAccount?: () => void;
   onForgotPassword: () => void;
   onHome?: () => void;
+  onBack?: () => void;
+  backLabel?: string;
 }) {
   const theme = useAuthTheme();
   // Some password managers ignore autocomplete="off" on editable login fields.
@@ -50,8 +52,13 @@ export default function Login({ onSubmit, onCreateAccount, onForgotPassword, onH
   }
 
   return (
-    <main className="login-page" data-theme={theme}>
+    <main className="login-page login-signin" data-theme={theme}>
       <AuthBrand onHome={onHome} />
+      <div className="login-back-row">
+        <button type="button" className="login-link login-home-back" onClick={onBack ?? onHome} disabled={busy}>
+          <span className="login-back-label"><span aria-hidden="true">←</span><span>{backLabel}</span></span>
+        </button>
+      </div>
       <div className="login-layout">
         <section className="login-welcome" aria-labelledby="login-heading">
           <span className="login-badge">WELCOME BACK</span>

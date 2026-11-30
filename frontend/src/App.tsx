@@ -486,6 +486,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
   const planStatus = describePlan(planAccount);
   const viewer = { firstName: user.firstName, role: planAccount.role, trialEndsAt: planAccount.trialEndsAt?.slice(0, 10) ?? null };
   const [page, setPage] = useState<Page>("dashboard");
+  const [plansOrigin, setPlansOrigin] = useState<Exclude<Page, "plans">>("settings");
   const [createBudgetOnOpen, setCreateBudgetOnOpen] = useState(false);
   const [budgetEditorMode, setBudgetEditorMode] = useState<"create" | "edit" | null>(null);
   const [connectAccountOnOpen, setConnectAccountOnOpen] = useState(false);
@@ -527,6 +528,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
   }, []);
 
   function navigate(next: Page) {
+    if (next === "plans" && page !== "plans") setPlansOrigin(page);
     setCreateBudgetOnOpen(false);
     setBudgetEditorMode(null);
     setConnectAccountOnOpen(false);
@@ -829,7 +831,10 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
         {page === "plans" && <Plans account={planAccount} onChangePlan={async role => {
           const updated = await readUser(await authRequest("sandbox-plan", { userId: user.id, role }));
           setPlanSnapshot({ source: user, account: updated });
-        }} refreshing={planRefreshing} refreshError={planError} onRefresh={() => void refreshPlan()} onBack={openSubscription} onContinue={() => navigate("dashboard")} />}
+        }} refreshing={planRefreshing} refreshError={planError} onRefresh={() => void refreshPlan()}
+          backLabel={`Back to ${labels[plansOrigin]}`}
+          onBack={() => plansOrigin === "settings" ? openSubscription() : navigate(plansOrigin)}
+          onContinue={() => plansOrigin === "settings" ? openSubscription() : navigate(plansOrigin)} />}
         {page === "settings" && (
           <Settings
             user={planAccount}

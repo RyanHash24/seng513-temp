@@ -12,6 +12,7 @@ type Props = {
   onRefresh: () => void;
   onChangePlan: (role: 'free' | 'premium') => Promise<void>;
   onBack: () => void;
+  backLabel: string;
   onContinue: () => void;
 };
 
@@ -43,7 +44,7 @@ const previewFeatures = [
   ['Monthly reports & PDFs', 'Unavailable', 'Included'],
 ];
 
-export default function Plans({ account, refreshing, refreshError, onRefresh, onChangePlan, onBack, onContinue }: Props) {
+export default function Plans({ account, refreshing, refreshError, onRefresh, onChangePlan, onBack, backLabel, onContinue }: Props) {
   const [period, setPeriod] = useState<BillingPeriod>('monthly');
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [choice, setChoice] = useState<'free' | 'premium' | null>(null);
@@ -70,7 +71,7 @@ export default function Plans({ account, refreshing, refreshError, onRefresh, on
   const price = demoPlanPrice(period);
   const status = describePlan(account);
   return <div className="fc-plans">
-    <button type="button" className="fc-plan-back" onClick={onBack}>← Back to settings</button>
+    <button type="button" className="fc-plan-back" onClick={onBack}>← {backLabel}</button>
     <header className="fc-plans-heading"><div><h1>View &amp; manage plans</h1><p>{status.summary}</p></div><RetryButton className="fc-plan-button" onClick={onRefresh} loading={refreshing} loadingLabel="Refreshing status…">Refresh plan status</RetryButton></header>
     {refreshing && <p className="fc-plan-feedback" role="status">Checking your account’s plan status…</p>}
     {refreshError && <p className="fc-plan-feedback fc-plan-error" role="alert">{refreshError} Your last known plan is shown below.</p>}

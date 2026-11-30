@@ -38,6 +38,14 @@
 .login-page button { font-family: inherit; cursor: pointer; }
 .login-link { padding: 0; border: 0; background: none; color: var(--login-accent); font-size: 14px; font-weight: 600; line-height: normal; }
 .login-link:hover { text-decoration: underline; }
+.login-page.login-signin { padding-top: 128px; }
+.login-back-row { position: relative; width: 100%; max-width: 1008px; margin: 0 auto 20px; padding-bottom: 8px; }
+.login-back-row::after { content: ''; position: absolute; bottom: 0; left: 0; width: calc((100% - 128px) / 2); height: 1px; background: var(--login-divider); }
+.login-signin .login-home-back { display: inline-flex; align-items: center; min-height: 48px; padding-inline: 12px; text-align: left; }
+.login-back-label { display: inline-flex; align-items: center; gap: 8px; padding-bottom: 2px; border-bottom: 1px solid transparent; }
+.login-signin .login-home-back:hover { text-decoration: none; }
+.login-home-back:is(:hover, :focus-visible) .login-back-label { border-bottom-color: currentColor; }
+.login-signin .login-home-back:disabled { opacity: .65; cursor: wait; }
 .login-recovery { align-self: flex-end; }
 .login-actions { display: flex; flex-direction: column; gap: 12px; }
 .login-submit { width: 100%; height: 52px; border: 0; border-radius: 12px; background: var(--login-accent); color: var(--login-on-accent); font-size: 16px; font-weight: 700; }
@@ -52,7 +60,9 @@
 .login-error { color: var(--login-error); }
 .login-notice { color: var(--login-placeholder); }
 @media (max-width: 1100px) { .login-layout { gap: 64px; } .login-layout::before { display: none; } }
+@media (max-width: 1100px) { .login-back-row::after { width: calc((100% - 64px) / 2); } }
 @media (max-width: 720px) { .login-page { padding: 150px 24px 64px; } .login-brand { left: 24px; top: 40px; } .login-layout { grid-template-columns: minmax(0, 440px); justify-content: center; gap: 40px; } .login-welcome h1 { font-size: 34px; } }
+@media (max-width: 720px) { .login-page.login-signin { padding-top: 112px; } .login-back-row { max-width: 440px; } .login-back-row::after { width: 100%; } }
 
 .login-page[data-theme='light'] {
   --login-bg: #f1f7f3;

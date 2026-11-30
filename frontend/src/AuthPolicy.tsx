@@ -24,7 +24,6 @@ export default function AuthPolicy({ policy, onBack, theme }: { policy: 'privacy
   return <main className="login-page auth-policy" data-theme={theme}>
     <header><button className="login-link" onClick={onBack}>Back</button><span>{title}</span></header>
     <article>
-      <p className="auth-policy-draft">DRAFT · FOR REVIEW BEFORE LAUNCH</p>
       <h1 ref={heading} tabIndex={-1}>{title}</h1>
       <p>Proposed product policy for this prototype. Final wording must match the live service.</p>
       {sections[policy].map(([label, text]) => <section key={label}><h2>{label}</h2><p>{text}</p></section>)}
