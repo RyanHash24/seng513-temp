@@ -5,7 +5,7 @@ import "./ButtonFeedback.css";
 import "./PageTransitions.css";
 import Accounts from "./Accounts";
 import Budgets from "./Budgets";
-import BusinessReports from "./BusinessReports";
+import Reports from "./Reports";
 import { useBudgetPlan } from "./useBudgetPlan";
 import WorkspaceOverview from "./WorkspaceOverview";
 import { useSavedAccounts } from "./useSavedAccounts";
@@ -33,7 +33,7 @@ const labels = {
   budgets: "Budget",
   transactions: "Activity",
   accounts: "Accounts",
-  reports: "Business reports",
+  reports: "Reports",
   settings: "Settings",
   savings: "Savings Goals",
   plans: "Plans & billing",
@@ -62,7 +62,7 @@ const desktopPages: NavigationPage[] = [
 ];
 
 const mobilePages: NavigationPage[] = [
-  "dashboard", "budgets", "transactions", "accounts", "settings",
+  "dashboard", "budgets", "transactions", "accounts", "reports", "settings",
 ];
 
 const defaultSettingsSection = "Profile & Account";
@@ -449,7 +449,7 @@ const styles = `
       bottom: 0;
       left: 0;
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 0;
       padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
       background: var(--fc-surface);
@@ -569,7 +569,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
   );
 
   const activeMobilePage =
-    page === "reports" || page === "savings" || page === "plans" ? "settings" : page;
+    page === "savings" || page === "plans" ? "settings" : page;
   const workspace =
     page === "reports" ? `${viewer.firstName}’s workspace` : "Personal workspace";
   const collapseLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
@@ -824,7 +824,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
         {page === "budgets" && <Budgets userId={user.id} canDownloadReports={planAccount.permissions.monthlyReports} onViewPlans={() => navigate("plans")} savedBudget={savedBudget} savedAccounts={savedAccounts} onEditorModeChange={setBudgetEditorMode} initialCreate={createBudgetOnOpen} onConnectAccount={() => navigate("accounts")} />}
         {page === "transactions" && <Transactions userId={user.id} hasLinkedAccounts={savedAccounts.accounts.length > 0} onViewAccounts={() => navigate("accounts")} />}
         {page === "accounts" && <Accounts connectOnOpen={connectAccountOnOpen} />}
-        {page === "reports" && <BusinessReports canAccessReports={planAccount.permissions.monthlyReports} onViewPlans={() => navigate("plans")} onViewBudget={() => navigate("budgets")} onViewAccounts={() => navigate("accounts")} hasLinkedAccounts={savedAccounts.accounts.length > 0} accountsLoading={savedAccounts.loading} accountsError={savedAccounts.error} onRetryAccounts={savedAccounts.reload} />}
+        {page === "reports" && <Reports userId={user.id} canAccessReports={planAccount.permissions.monthlyReports} onViewPlans={() => navigate("plans")} onViewBudget={() => navigate("budgets")} onViewAccounts={() => navigate("accounts")} />}
         {page === "savings" && <SavingsGoals />}
         {page === "plans" && <Plans account={planAccount} onChangePlan={async role => {
           const updated = await readUser(await authRequest("sandbox-plan", { userId: user.id, role }));

@@ -42,6 +42,8 @@ test('refunds restore the budget, transfers stay separate, and amounts preserve 
   assert.equal(totals.get('CAD').categories.get('Food & drink').amount, 775n);
   assert.equal(totals.get('CAD').categories.get('Food & drink').subcategories.get('Groceries'), 775n);
   assert.equal(totals.get('CAD').income, 100000n);
+  assert.equal(totals.get('CAD').refunds, 250n);
+  assert.equal(totals.get('CAD').expenses - totals.get('CAD').refunds, 775n);
   assert.equal(totals.get('CAD').transfers, -50000n);
   assert.equal(totals.get('USD').expenses, 999999999999999999n);
 });

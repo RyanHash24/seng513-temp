@@ -7,7 +7,7 @@ const { createAuth, getJwtSecret } = require('./auth');
 const { configuredMailer } = require('./account-flows');
 const { createPlaid } = require('./plaid');
 const { rateLimit } = require('express-rate-limit');
-const { monthlyReportHandler } = require('./monthly-report');
+const { monthlyReportHandler, monthlySummaryHandler } = require('./monthly-report');
 const { createBudgetPlans } = require('./budget-plans');
 const { createPrivacy } = require('./privacy');
 const { createSecurity } = require('./security');
@@ -79,6 +79,8 @@ function createApp(pool, authOptions, plaidOptions) {
   app.get('/api/reports/monthly', requireVerifiedAuth, auth.requirePermission('monthlyReports'),
     rateLimit({ windowMs: 60000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false }),
     monthlyReportHandler(pool, plaidOptions?.env ?? 'sandbox'));
+  app.get('/api/reports/monthly/summary', requireVerifiedAuth, auth.requirePermission('monthlyReports'),
+    monthlySummaryHandler(pool, plaidOptions?.env ?? 'sandbox'));
   attachDownloads(app, requireVerifiedAuth, authOptions?.origins?.[0] || process.env.FRONTEND_ORIGIN || 'http://localhost:5173');
   app.use('/api/plaid', createPlaid(pool, requireVerifiedAuth, { origins: authOptions?.origins, ...plaidOptions }));
 

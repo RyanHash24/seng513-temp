@@ -125,7 +125,7 @@ function budgetHistoryDetailHandler(pool, environment) {
 }
 
 async function readMonthlyTransactions(pool, userId, environment, range, timeZone = 'UTC') {
-  const { rows } = await pool.query(`SELECT t.id, t.description, t.merchant_name AS "merchantName",
+  const { rows } = await pool.query(`SELECT t.id, t.account_id AS "accountId", t.description, t.merchant_name AS "merchantName",
     (t.amount * 100)::numeric(20,0)::text AS cents, t.currency, t.kind,
     to_char(t.booked_on, 'YYYY-MM-DD') AS date, a.name AS "accountName",
     c.name AS "categoryName", g.name AS "groupName", t.provider_category AS "providerCategory"
@@ -426,20 +426,76 @@ async function monthlyReportPdf(user, range, environment, rows, budget = null) {
   return result;
 }
 
-async function reportData(pool, userId, environment, range, timeZone) {
+async function reportData(pool, userId, environment, range, timeZone, includeAccounts = false) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const budget = await readReportBudget(client, userId, environment, range, timeZone);
     const rows = await readMonthlyTransactions(client, userId, environment, range, timeZone);
+    const accounts = includeAccounts ? (await client.query(`SELECT a.id, a.name, a.mask, a.currency,
+      a.account_type AS "accountType", COALESCE(b.institution_name, 'Manual account') AS institution,
+      a.archived_at IS NOT NULL AS archived
+      FROM accounts a LEFT JOIN bank_connections b ON b.id=a.connection_id AND b.user_id=a.user_id
+      WHERE a.user_id=$1 AND a.scope='personal' AND a.account_type IN ('cash','chequing','savings','credit_card')
+      AND (a.source='manual' OR (a.source='plaid' AND b.provider='plaid' AND b.plaid_environment=$2))
+      ORDER BY institution, a.name, a.id`, [userId, environment])).rows : [];
     await client.query('COMMIT');
-    return { budget, rows };
+    return { budget, rows, accounts };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
   } finally {
     client.release();
   }
+}
+
+// The screen and PDF share the same transaction selection, normalization and budget snapshot.
+// JSON carries integer cents as strings so large PostgreSQL amounts never lose precision.
+function monthlySummary({ rows, accounts, budget }, range, userId, environment, timeZone) {
+  const totals = summarize(rows);
+  for (const account of accounts) {
+    if (!totals.has(account.currency)) totals.set(account.currency,
+      { income: 0n, expenses: 0n, refunds: 0n, transfers: 0n, categories: new Map() });
+  }
+  const counts = new Map();
+  for (const row of rows) counts.set(row.accountId, (counts.get(row.accountId) || 0) + 1);
+  const periodEnd = shiftDay(range.end, -1);
+  const today = historyDay(timeZone);
+  return {
+    userId, environment, scope: 'personal', month: range.month, periodStart: range.start, periodEnd,
+    through: today < periodEnd ? today : periodEnd, generatedAt: new Date().toISOString(),
+    transactionCount: rows.length,
+    accounts: accounts.map(account => ({ ...account, transactionCount: counts.get(account.id) || 0 })),
+    currencies: [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([currency, value]) => ({
+      currency, incomeCents: String(value.income), purchasesCents: String(value.expenses),
+      refundsCents: String(value.refunds), netSpendingCents: String(value.expenses - value.refunds),
+      netCashFlowCents: String(value.income - value.expenses + value.refunds),
+      categories: [...value.categories.values()].map(category => ({ name: category.name, netSpendingCents: String(category.amount) }))
+        .sort((a, b) => BigInt(a.netSpendingCents) > BigInt(b.netSpendingCents) ? -1
+          : BigInt(a.netSpendingCents) < BigInt(b.netSpendingCents) ? 1 : a.name.localeCompare(b.name)),
+    })),
+    budget: budget ? { start: budget.cycle.start, end: budget.cycle.end, asOf: budget.asOf,
+      limitCents: String(budget.budget), spentCents: String(budget.spent), accountCount: budget.accountIds.length } : null,
+  };
+}
+
+function monthlySummaryHandler(pool, environment) {
+  return async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const timeZone = req.query.timeZone ?? 'UTC';
+    const range = monthRange(req.query.month, new Date(), timeZone);
+    if (!range) return res.status(400).json({ error: 'Choose a valid month in YYYY-MM format, up to the current month.' });
+    if (!['sandbox', 'production'].includes(environment) || req.get('X-Plaid-Environment') !== environment)
+      return res.status(409).json({ error: 'The bank environment changed. Reload before loading reports.' });
+    if (req.get('X-FinClear-User') !== req.user.id)
+      return res.status(409).json({ error: 'Your sign-in changed. Reload before loading reports.' });
+    try {
+      const data = await reportData(pool, req.user.id, environment, range, timeZone, true);
+      res.json(monthlySummary(data, range, req.user.id, environment, timeZone));
+    } catch (error) {
+      res.status(error.status || 503).json({ error: error.status ? error.message : 'Unable to load your monthly report. Please try again.' });
+    }
+  };
 }
 
 function monthlyReportHandler(pool, environment) {
@@ -472,4 +528,4 @@ function monthlyReportHandler(pool, environment) {
   };
 }
 
-module.exports = { completedCycles, budgetHistoryHandler, budgetHistoryDetailHandler, monthRange, cycleAt, readReportBudget, readMonthlyTransactions, summarize, monthlyReportPdf, monthlyReportHandler };
+module.exports = { completedCycles, budgetHistoryHandler, budgetHistoryDetailHandler, monthRange, cycleAt, readReportBudget, readMonthlyTransactions, summarize, monthlySummary, monthlySummaryHandler, monthlyReportPdf, monthlyReportHandler };
