@@ -824,7 +824,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
         {page === "budgets" && <Budgets userId={user.id} canDownloadReports={planAccount.permissions.monthlyReports} onViewPlans={() => navigate("plans")} savedBudget={savedBudget} savedAccounts={savedAccounts} onEditorModeChange={setBudgetEditorMode} initialCreate={createBudgetOnOpen} onConnectAccount={() => navigate("accounts")} />}
         {page === "transactions" && <Transactions userId={user.id} hasLinkedAccounts={savedAccounts.accounts.length > 0} onViewAccounts={() => navigate("accounts")} />}
         {page === "accounts" && <Accounts connectOnOpen={connectAccountOnOpen} />}
-        {page === "reports" && <BusinessReports onViewBudget={() => navigate("budgets")} onViewAccounts={() => navigate("accounts")} hasLinkedAccounts={savedAccounts.accounts.length > 0} accountsLoading={savedAccounts.loading} accountsError={savedAccounts.error} onRetryAccounts={savedAccounts.reload} />}
+        {page === "reports" && <BusinessReports canAccessReports={planAccount.permissions.monthlyReports} onViewPlans={() => navigate("plans")} onViewBudget={() => navigate("budgets")} onViewAccounts={() => navigate("accounts")} hasLinkedAccounts={savedAccounts.accounts.length > 0} accountsLoading={savedAccounts.loading} accountsError={savedAccounts.error} onRetryAccounts={savedAccounts.reload} />}
         {page === "savings" && <SavingsGoals />}
         {page === "plans" && <Plans account={planAccount} onChangePlan={async role => {
           const updated = await readUser(await authRequest("sandbox-plan", { userId: user.id, role }));

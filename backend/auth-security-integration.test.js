@@ -58,8 +58,8 @@ test('Sandbox changes persist for this owner and never change the underlying sub
     assert.equal(me.user.role, role);
     assert.equal((await request('account/report-access', undefined, session(login))).status, role === 'premium' ? 204 : 403);
   }
-  assert.equal((await pool.query('SELECT access_role FROM users WHERE id=$1', [user.id])).rows[0].access_role, 'trial');
-  assert.equal((await (await normal.request('auth/me', undefined, cookie)).json()).user.role, 'trial');
+  assert.equal((await pool.query('SELECT access_role FROM users WHERE id=$1', [user.id])).rows[0].access_role, 'free');
+  assert.equal((await (await normal.request('auth/me', undefined, cookie)).json()).user.role, 'free');
   assert.equal((await normal.request('auth/sandbox-plan', { role: 'premium', userId: user.id }, cookie)).status, 404);
 });
 

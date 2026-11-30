@@ -1,4 +1,4 @@
-.login-page:is(.signup-page, .onboarding-page, .auth-policy) {
+.login-page:is(.signup-page, .onboarding-page, .auth-policy, .plan-choice-page) {
   --login-bg: #0b1512;
   --login-text: #eafaf0;
   --login-muted: #9bb0a3;
@@ -12,7 +12,7 @@
   --signup-error-surface: #2b1c1b;
   color-scheme: dark;
 }
-.login-page:is(.signup-page, .onboarding-page, .auth-policy)[data-theme='light'] {
+.login-page:is(.signup-page, .onboarding-page, .auth-policy, .plan-choice-page)[data-theme='light'] {
   --login-bg: #f1f7f3;
   --login-text: #0f2b45;
   --login-muted: #526660;

@@ -9,10 +9,13 @@ export type AuthUser = {
   trialEndsAt: string | null;
   premiumEndsAt: string | null;
   emailVerified: boolean;
+  planSelected?: boolean;
+  trialAvailable?: boolean;
+  trialDays?: number;
   verificationDelivery?: 'inbox' | 'development' | 'unavailable';
   verificationSent?: boolean;
   sandboxPlanChanges?: boolean;
-  permissions: { maxBudgetCategories: number | null; maxSavingsGoals: number | null; maxBankConnections: number | null; monthlyReports: boolean; businessAccounts: boolean };
+  permissions: { maxBudgetCategories: number | null; maxSavingsGoals: number | null; maxBankAccounts: number | null; monthlyReports: boolean; businessAccounts: boolean };
 };
 
 export type SignupCredentials = {

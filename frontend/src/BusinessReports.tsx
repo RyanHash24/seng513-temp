@@ -8,6 +8,8 @@ import ReportExportPreview from './ReportExportPreview';
 import './BusinessReports.css';
 
 type Props = {
+  canAccessReports: boolean;
+  onViewPlans: () => void;
   onViewBudget: () => void;
   onViewAccounts: () => void;
   hasLinkedAccounts: boolean;
@@ -18,7 +20,21 @@ type Props = {
   source?: ReportSource | null;
 };
 
-export default function BusinessReports({ onViewBudget, onViewAccounts, hasLinkedAccounts,
+export default function BusinessReports(props: Props) {
+  if (!props.canAccessReports) return <div className="fc-business-reports fc-monthly-reports">
+    <header className="fcr-header"><div><h1>Reports</h1><p className="fcr-muted">Your income and spending, month by month.</p></div></header>
+    <section className="fcr-card fcr-locked" aria-labelledby="fcr-locked-title">
+      <span className="fcr-lock-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V6a4 4 0 0 1 8 0v4M12 14v3" /></svg></span>
+      <span className="fcr-lock-label">TRIAL &amp; PREMIUM</span>
+      <h2 id="fcr-locked-title">Unlock your monthly reports</h2>
+      <p>Reports are locked on Free. Upgrade to see monthly income and spending summaries, category breakdowns and downloadable PDFs.</p>
+      <button type="button" className="fcr-primary" onClick={props.onViewPlans}>View plans</button>
+    </section>
+  </div>;
+  return <BusinessReportContent {...props} />;
+}
+
+function BusinessReportContent({ onViewBudget, onViewAccounts, hasLinkedAccounts,
   accountsLoading = false, accountsError = '', onRetryAccounts, source = null }: Props) {
   const [month, setMonth] = useState(currentMonth);
   const result = useBusinessReport(source, month);

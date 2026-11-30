@@ -110,12 +110,13 @@ test('signup rolls back the account when a default record cannot be saved', asyn
   assert.equal(released, true);
 });
 
-test('Google signup creates a verified account and redirects through the configured origin', async t => {
-  const created = { ...morgan, email: 'google@example.com', access_role: 'trial',
-    trial_ends_at: new Date(Date.now() + 86400000), email_verified_at: new Date(), session_version: 0 };
+test('Google signup creates a verified Free account before plan selection and redirects through the configured origin', async t => {
+  const created = { ...morgan, email: 'google@example.com', access_role: 'free',
+    trial_ends_at: null, email_verified_at: new Date(), session_version: 0 };
+  let insertedUser;
   const database = {
     connect: async () => ({
-      query: async sql => sql.includes('INSERT INTO users') ? { rows: [created] } : { rows: [] },
+      query: async sql => { if (sql.includes('INSERT INTO users')) { insertedUser = sql; return { rows: [created] }; } return { rows: [] }; },
       release: () => {},
     }),
     query: async () => ({ rows: [] }),
@@ -137,6 +138,7 @@ test('Google signup creates a verified account and redirects through the configu
   assert.equal(callback.status, 303);
   assert.equal(callback.headers.get('location'), `${origin}/#onboarding`);
   assert.match(callback.headers.get('set-cookie'), /finclear_auth=/);
+  assert.match(insertedUser, /'free',NULL/);
 });
 
 test('Google sign-in uses separate development and production defaults', async t => {

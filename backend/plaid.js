@@ -5,7 +5,7 @@ const { rateLimit } = require('express-rate-limit');
 const { syncTransactions } = require('./plaid-sync');
 const { syncInvestments } = require('./plaid-investments');
 const { spendingQuery, readBudgetSpending } = require('./budget-spending');
-const { checkQuota } = require('./entitlements');
+const { enforceBankAccountLimit } = require('./entitlements');
 
 function tokenCipher(hexKey) {
   if (!/^[a-f0-9]{64}$/i.test(hexKey || '')) throw new Error('PLAID_TOKEN_ENCRYPTION_KEY must be 64 hexadecimal characters.');
@@ -60,6 +60,7 @@ function createPlaid(pool, requireAuth, config = {}, fetchImpl = fetch) {
   router.use(requireAuth);
   const otherWorkspace = workspaceOrigin(config.otherWorkspaceOrigin);
   router.get('/status', (req, res) => res.json({ environment: host ? environment : null, configured,
+    maxBankAccounts: req.user.permissions.maxBankAccounts,
     ...(otherWorkspace && !origins.includes(otherWorkspace) ? { otherWorkspace } : {}) }));
   router.use((req, res, next) => {
     if (req.method !== 'GET' && (!origins.includes(req.get('Origin')) || !req.is('application/json'))) {
@@ -124,8 +125,9 @@ function createPlaid(pool, requireAuth, config = {}, fetchImpl = fetch) {
     if (!row.completed_at && new Date(row.expires_at) <= new Date()) throw problem(410, 'Bank-linking session expired. Please start again.');
     return row;
   }
-  async function saveAccounts(client, userId, connectionId, accounts) {
+  async function saveAccounts(client, userId, connectionId, accounts, sandboxPlans) {
     if (!Array.isArray(accounts) || !accounts.length) throw new Error('No shared accounts');
+    await enforceBankAccountLimit(client, userId, environment, connectionId, accounts.map(account => account.account_id), sandboxPlans);
     for (const account of accounts) {
       const currency = account.balances?.iso_currency_code;
       if (!/^[A-Z]{3}$/.test(currency || '')) throw new Error('Unsupported account currency');
@@ -175,7 +177,7 @@ function createPlaid(pool, requireAuth, config = {}, fetchImpl = fetch) {
         [id, req.user.id, connectionId ? 'update' : 'new', connectionId || null,
           cipher.encrypt(data.link_token, tokenOwner(req.user.id, `link:${id}`)), data.expiration, environment,
           connectionId ? product || null : product || 'transactions']);
-      return res.json({ linkToken: data.link_token, sessionId: id });
+      return res.json({ linkToken: data.link_token, sessionId: id, maxBankAccounts: req.user.permissions.maxBankAccounts });
     } catch (error) { return sendError(res, error, 'Unable to start bank linking. Please try again.'); }
   });
 
@@ -206,6 +208,7 @@ function createPlaid(pool, requireAuth, config = {}, fetchImpl = fetch) {
       if (!institutionId || !verified.accounts?.length || accountIds.some(id => !verified.accounts.some(account => account.id === id))) {
         throw problem(409, 'Plaid has not confirmed these accounts yet. Retry saving this connection shortly.');
       }
+      await enforceBankAccountLimit(client, req.user.id, environment, linkSession.connection_id || null, accountIds, req.user.sandboxPlanChanges);
       let connection;
       if (linkSession.connection_id) {
         connection = await savedConnection(req.user.id, linkSession.connection_id, client);
@@ -217,9 +220,6 @@ function createPlaid(pool, requireAuth, config = {}, fetchImpl = fetch) {
           WHERE user_id=$1 AND provider='plaid' AND (provider_institution_id=$2 OR provider_institution_id IS NULL)
           AND plaid_environment=$3`, [req.user.id, institutionId, environment]);
         if (existing.length) throw problem(409, 'This bank is already linked. Use Reconnect on the existing connection.', existing[0].id);
-        if (!await checkQuota(client, req.user.id, 'bankConnections', 'personal', undefined, req.user.sandboxPlanChanges)) {
-          throw problem(403, 'Your plan has reached its bank connection limit.');
-        }
         const exchanged = await request('/item/public_token/exchange', { public_token: publicToken });
         accessToken = checkToken(exchanged.access_token, 'access'); cleanup = true;
         ({ rows: [connection] } = await client.query(`INSERT INTO bank_connections
@@ -244,7 +244,7 @@ function createPlaid(pool, requireAuth, config = {}, fetchImpl = fetch) {
       }
       const data = await request('/accounts/get', { access_token: accessToken, options: { account_ids: [...new Set(accountIds)] } });
       if (data.item?.institution_id !== institutionId || data.accounts?.some(account => !accountIds.includes(account.account_id))) throw new Error('Institution or account mismatch');
-      await saveAccounts(client, req.user.id, connection.id, data.accounts);
+      await saveAccounts(client, req.user.id, connection.id, data.accounts, req.user.sandboxPlanChanges);
       await client.query(`UPDATE bank_connections SET status='connected',last_synced_at=now(),
         investments_status=CASE WHEN $4::text='investments' THEN 'authorized' ELSE investments_status END
         WHERE id=$1 AND user_id=$2 AND plaid_environment=$3`, [connection.id, req.user.id, environment, linkSession.requested_product]);
@@ -273,8 +273,20 @@ function createPlaid(pool, requireAuth, config = {}, fetchImpl = fetch) {
         if (linkSession.requested_product === 'investments' && !item.consented_products?.includes('investments')) {
           throw problem(409, 'Investment access has not been authorized yet. Complete Enable investment activity and retry saving.');
         }
-        const data = await request('/accounts/get', { access_token: connection.accessToken });
-        await saveAccounts(client, req.user.id, connection.id, data.accounts);
+        let accountIds = req.body?.accountIds;
+        if (accountIds == null) {
+          const { rows } = await client.query(`SELECT provider_account_id FROM accounts
+            WHERE user_id=$1 AND connection_id=$2 AND source='plaid' AND archived_at IS NULL`, [req.user.id, connection.id]);
+          accountIds = rows.map(row => row.provider_account_id);
+        }
+        if (!Array.isArray(accountIds) || !accountIds.length || accountIds.length > 100 ||
+          accountIds.some(id => typeof id !== 'string' || !id || id.length > 256))
+          throw problem(400, 'Choose which accounts to reconnect.');
+        await enforceBankAccountLimit(client, req.user.id, environment, connection.id, accountIds, req.user.sandboxPlanChanges);
+        const data = await request('/accounts/get', { access_token: connection.accessToken, options: { account_ids: [...new Set(accountIds)] } });
+        if (!Array.isArray(data.accounts) || data.accounts.some(account => !accountIds.includes(account.account_id)))
+          throw new Error('Account selection mismatch');
+        await saveAccounts(client, req.user.id, connection.id, data.accounts, req.user.sandboxPlanChanges);
         await client.query(`UPDATE bank_connections SET status='connected',provider_institution_id=$1,last_synced_at=now(),
           investments_status=CASE WHEN $5::text='investments' THEN 'authorized' ELSE investments_status END
           WHERE id=$2 AND user_id=$3 AND plaid_environment=$4`, [item.institution_id, connection.id, req.user.id, environment, linkSession.requested_product]);

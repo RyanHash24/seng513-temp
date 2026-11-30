@@ -10,7 +10,7 @@ const { createHash } = require('node:crypto');
 const deriveKey = promisify(scrypt);
 const COOKIE = 'finclear_auth';
 const JWT_OPTIONS = { issuer: 'finclear', audience: 'finclear-web' };
-const USER_FIELDS = 'id, first_name, last_name, email, access_role, trial_ends_at, premium_ends_at, email_verified_at, session_version';
+const USER_FIELDS = 'id, first_name, last_name, email, access_role, trial_ends_at, premium_ends_at, email_verified_at, session_version, plan_selected_at';
 // missing email still perfrms the same password derivation as a registered user.
 const DUMMY_HASH = `scrypt$16384$8$1$${'00'.repeat(16)}$${'00'.repeat(64)}`;
 const SIGNUP_POLICY_VERSION = 'prototype-2026-11-24';
@@ -38,7 +38,7 @@ function publicUser(row) {
   const role = row.sandbox_plan_role || effectiveRole(row);
   return { id: String(row.id), firstName: row.first_name, lastName: row.last_name, email: row.email, role,
     trialEndsAt: row.trial_ends_at ?? null, premiumEndsAt: row.premium_ends_at ?? null,
-    emailVerified: Boolean(row.email_verified_at), permissions: permissions(role) };
+    emailVerified: Boolean(row.email_verified_at), planSelected: Boolean(row.plan_selected_at), permissions: permissions(role) };
 }
 
 function getJwtSecret() {
@@ -68,6 +68,8 @@ function createAuth(pool, { secret, production = false, trialDays = 14, googleSi
   function sessionUser(row) {
     const user = publicUser(row);
     if (sandboxPlans) user.sandboxPlanChanges = true;
+    user.trialAvailable = !row.trial_ends_at || new Date(row.trial_ends_at) > new Date();
+    user.trialDays = trialDays;
     if (!user.emailVerified) user.verificationDelivery = deliveryMode;
     return user;
   }
@@ -109,8 +111,8 @@ function createAuth(pool, { secret, production = false, trialDays = 14, googleSi
       await client.query('BEGIN');
       const { rows } = await client.query(`INSERT INTO users
         (first_name, last_name, email, password_hash, access_role, trial_ends_at)
-        VALUES ($1, $2, $3, $4, 'trial', now() + $5::int * INTERVAL '1 day')
-        RETURNING ${USER_FIELDS}`, [firstName, surname.join(' '), email.trim().toLowerCase(), passwordHash, trialDays]);
+        VALUES ($1, $2, $3, $4, 'free', NULL)
+        RETURNING ${USER_FIELDS}`, [firstName, surname.join(' '), email.trim().toLowerCase(), passwordHash]);
       const user = rows[0];
       await client.query('INSERT INTO user_settings (user_id) VALUES ($1)', [user.id]);
       await client.query(`INSERT INTO notification_preferences (user_id, event_type)
@@ -177,6 +179,34 @@ function createAuth(pool, { secret, production = false, trialDays = 14, googleSi
   function requireVerified(req,res,next) {
     return req.user?.emailVerified ? next() : res.status(403).json({error:'Verify your email first.'});
   }
+  router.post('/onboarding-plan', requireAuth, requireVerified, flowLimit, async (req, res) => {
+    const { role, userId } = req.body || {};
+    if (userId !== req.user.id) return res.status(409).json({ error: 'Your sign-in changed. Reload this page.' });
+    if (!['free', 'trial', 'premium'].includes(role)) return res.status(400).json({ error: 'Choose Free, free trial or Premium.' });
+    if (role === 'premium' && !sandboxPlans) return res.status(403).json({ error: 'Premium checkout is not available. Choose Free or the free trial.' });
+    try {
+      const row = await transaction(pool, async client => {
+        const { rows: [owner] } = await client.query(`SELECT ${sessionFields},
+          EXISTS (SELECT 1 FROM bank_connections b WHERE b.user_id=users.id)
+          OR EXISTS (SELECT 1 FROM monthly_budget_plans p WHERE p.user_id=users.id) AS workspace_started
+          FROM users WHERE id=$1 FOR UPDATE`, [req.user.id]);
+        if (!owner || owner.session_version !== req.sessionVersion || !owner.email_verified_at)
+          throw Object.assign(new Error('Please log in again.'), { status: 401 });
+        if (owner.plan_selected_at && owner.workspace_started)
+          throw Object.assign(new Error('Your workspace is already set up. Change your plan in Settings.'), { status: 409 });
+        if (role === 'trial' && owner.trial_ends_at && new Date(owner.trial_ends_at) <= new Date())
+          throw Object.assign(new Error('Your free trial has already ended. Choose Free or Premium.'), { status: 409 });
+        const { rows: [updated] } = await client.query(`UPDATE users SET
+          access_role=CASE WHEN $2='premium' THEN access_role ELSE $2 END,
+          sandbox_plan_role=CASE WHEN $2='premium' THEN 'premium' ELSE NULL END,
+          trial_ends_at=CASE WHEN $2='trial' AND trial_ends_at IS NULL THEN now()+$3::int*interval '1 day' ELSE trial_ends_at END,
+          plan_selected_at=COALESCE(plan_selected_at,now()) WHERE id=$1 RETURNING ${sessionFields}`,
+          [owner.id, role, trialDays]);
+        return updated;
+      });
+      res.json({ user: sessionUser(row) });
+    } catch (error) { res.status(error.status || 503).json({ error: error.status ? error.message : 'Unable to save your plan choice. Please try again.' }); }
+  });
   if (sandboxPlans) router.post('/sandbox-plan', requireAuth, requireVerified, async (req, res) => {
     const { role, userId } = req.body || {};
     if (userId !== req.user.id) return res.status(409).json({ error: 'Your sign-in changed. Reload Plans.' });
@@ -282,7 +312,7 @@ function createAuth(pool, { secret, production = false, trialDays = 14, googleSi
           };
         }
         const {rows:[created]}=await client.query(`INSERT INTO users(first_name,last_name,email,password_hash,access_role,trial_ends_at,email_verified_at,google_subject)
-          VALUES($1,$2,$3,$4,'trial',now()+$5::int*interval '1 day',now(),$6) RETURNING ${USER_FIELDS}`,[String(profile.given_name||'Google User').slice(0,100).trim()||'Google User',String(profile.family_name||'').slice(0,100),email,await hashPassword(token()),trialDays,profile.sub]);
+          VALUES($1,$2,$3,$4,'free',NULL,now(),$5) RETURNING ${USER_FIELDS}`,[String(profile.given_name||'Google User').slice(0,100).trim()||'Google User',String(profile.family_name||'').slice(0,100),email,await hashPassword(token()),profile.sub]);
         await client.query('INSERT INTO user_settings(user_id) VALUES($1)',[created.id]);
         await client.query("INSERT INTO notification_preferences(user_id,event_type) SELECT $1,unnest(ARRAY['budget_warning','budget_exceeded','goal_progress','bank_connection','weekly_summary','trial_expiring'])",[created.id]);
         await client.query('INSERT INTO user_registration_consents(user_id,policy_version) VALUES($1,$2)',[created.id,SIGNUP_POLICY_VERSION]);

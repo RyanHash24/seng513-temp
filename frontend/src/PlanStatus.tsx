@@ -9,7 +9,7 @@ export default function PlanStatus({ account, onViewPlans }: { account: PlanAcco
       : 'Current access'}</span></header>
     <p>{status.summary}</p>
     {status.timing && <p className="fc-plan-muted">{status.timing}</p>}
-    <p className="fc-plan-muted">{account.role === 'free' ? 'Includes one bank connection and up to three budget categories.' : 'Includes monthly budget PDFs and additional bank connections.'}</p>
+    <p className="fc-plan-muted">{account.role === 'free' ? 'Includes one linked bank account and up to three budget categories. Reports are locked.' : 'Includes monthly reports, PDF downloads and additional linked bank accounts.'}</p>
     {onViewPlans && <button type="button" className="fc-plan-button" onClick={onViewPlans}>Compare plans</button>}
   </section>;
 }

@@ -48,12 +48,12 @@ export default function Signup({ onSubmit, onBack, onHome }: { onSubmit: (creden
       <AuthBrand onHome={onHome} />
     <header className="signup-mobile-heading">
       <button type="button" className="login-link" onClick={onBack} disabled={busy}>Back</button>
-      <span>FinClear · Step 1 of 2</span>
+      <span>FinClear · Step 1 of 3</span>
     </header>
     <div className="login-layout signup-layout">
       <section className="signup-introduction" aria-labelledby="signup-heading">
-        <div className="signup-progress-heading"><button type="button" className="login-link" onClick={onBack} disabled={busy}>← Back</button><span>Step 1 of 2</span></div>
-        <div className="signup-progress" role="progressbar" aria-label="Account setup" aria-valuenow={1} aria-valuemin={0} aria-valuemax={2}><span /><span /></div>
+        <div className="signup-progress-heading"><button type="button" className="login-link" onClick={onBack} disabled={busy}>← Back</button><span>Step 1 of 3</span></div>
+        <div className="signup-progress" role="progressbar" aria-label="Account setup" aria-valuenow={1} aria-valuemin={0} aria-valuemax={3}><span /><span /><span /></div>
         <h1 id="signup-heading">Create your account</h1><p>Please fill out the information.</p>
       </section>
       <form className="login-form signup-form" onSubmit={submit} aria-label="Create account" aria-busy={busy}>
