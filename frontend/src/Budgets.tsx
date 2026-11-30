@@ -11,6 +11,7 @@ import BudgetScheduledState from "./BudgetScheduledState";
 import { getPlanCycle, getBudgetCycle as getCycle } from "./budgetCycle";
 import BudgetPlanEditor from "./BudgetPlanEditor";
 import BudgetSpendingCategories from "./BudgetSpendingCategories";
+import BudgetRefreshButton from "./BudgetRefreshButton";
 import { spendingInCycle, type BudgetSpendingEntry as SpendingEntry } from "./budgetSpendingData";
 import { allocationError, planStartError, scaleTargets, type PlanEditorState } from "./budgetEditorState";
 import "./Budgets.css";
@@ -509,9 +510,12 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
   </section>;
   const report = <>{futurePlans}<MonthlyBudgetReport userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />
     {snapshot.hasHistory && <BudgetHistory userId={userId} environment={snapshot.environment} allowed={canDownloadReports} onViewPlans={onViewPlans} />}</>;
-  if (!plan) return <BudgetEmptyState completed={snapshot.hasHistory} onCreatePlan={() => openEditor('create')} loadError={error} onRetry={reload} loading={loading}>{draftNotice}{report}</BudgetEmptyState>;
+  const refreshBudget = <BudgetRefreshButton key={`${userId}:${snapshot.environment}`} accounts={accounts} accountIds={selectedIds}
+    environment={snapshot.environment} loading={loading || spending.loading} loadError={!!(error || spending.error)}
+    onRefresh={() => { reload(); spending.reload(); savedBudget.reload(); }} />;
+  if (!plan) return <BudgetEmptyState actions={refreshBudget} completed={snapshot.hasHistory} onCreatePlan={() => openEditor('create')} loadError={error} onRetry={reload} loading={loading}>{draftNotice}{report}</BudgetEmptyState>;
 
-  if (cycle?.scheduled) return <BudgetScheduledState plan={plan} onEdit={() => openEditor("edit")} onCancel={() => setCancelPlan(plan)}>{draftNotice}{report}</BudgetScheduledState>;
+  if (cycle?.scheduled) return <BudgetScheduledState actions={refreshBudget} plan={plan} onEdit={() => openEditor("edit")} onCancel={() => setCancelPlan(plan)}>{draftNotice}{report}</BudgetScheduledState>;
 
   return (
     <div className="budgets-page">
@@ -531,7 +535,7 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
 
       {draftNotice}
       <section className="budget-panel budget-plan-summary">
-        <div className="budget-summary-heading"><h3>Spending this cycle</h3></div>
+        <div className="budget-summary-heading"><h3>Spending this cycle</h3>{refreshBudget}</div>
       {error || spending.error ? <BudgetLoadError error={error || spending.error} loading={loading || spending.loading} onRetry={() => { reload(); spending.reload(); }} />
         : loading || spending.loading ? <p className="budget-plan-note" role="status">Loading your budget spending…</p>
         : plan && cycle ? (

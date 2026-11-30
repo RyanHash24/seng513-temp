@@ -106,7 +106,7 @@ function Catalogue({ categories, onChange, onClose, focusCategory }: { categorie
         const expensesId = `plan-catalogue-expenses-${index}`;
         return <section className="plan-catalogue-category" key={category.name}>
           <header><label><input type="checkbox" checked={!!selected} onChange={event => toggleCategory(category.name, event.currentTarget.checked)} /><span><strong>{category.name}</strong><small>{category.description}</small></span></label><button type="button" className="plan-icon-button" aria-label={`${open ? 'Collapse' : 'Expand'} ${category.name} expenses`} aria-expanded={open} aria-controls={expensesId} onClick={() => setExpanded(current => open ? current.filter(name => name !== category.name) : [...current, category.name])}><img src={downIcon} alt="" /></button></header>
-          <PlanCollapse open={open} id={expensesId}><div className="plan-catalogue-expenses">{[...new Set([...category.expenses, 'Other spending'])].map(expense => <label key={expense}><input type="checkbox" checked={!!selected?.targets?.some(t => t.name === expense)} onChange={event => toggleExpense(category.name, expense, event.currentTarget.checked)} /><span>{expense}</span></label>)}</div></PlanCollapse>
+          <PlanCollapse open={open} id={expensesId}><div className="plan-catalogue-expenses">{category.expenses.map(expense => <label key={expense}><input type="checkbox" checked={!!selected?.targets?.some(t => t.name === expense)} onChange={event => toggleExpense(category.name, expense, event.currentTarget.checked)} /><span>{expense}</span></label>)}</div></PlanCollapse>
         </section>;
       })}
     </div>
