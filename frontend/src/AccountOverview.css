@@ -1,0 +1,18 @@
+.fc-account-overview-plan > .fc-overview-button { margin-top: 20px; }
+.fc-account-overview-plan .fc-overview-budget-stat:first-child dd { font-size: clamp(20px, 2.4vw, 30px); }
+.fc-account-overview-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.fc-account-overview-metrics h2 { color: var(--overview-muted); font-size: 13px; font-weight: 400; }
+.fc-account-overview-metrics p { display: grid; gap: 6px; margin-top: 12px; font-size: clamp(19px, 2vw, 26px); font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fc-account-overview-scope { margin-block: 16px 24px !important; color: var(--overview-muted); font-size: 12px; line-height: 1.7; }
+.fc-account-overview-accounts { display: grid; margin: 20px 0 0; padding: 0; list-style: none; }
+.fc-account-overview-bank-icon { width: 22px; height: 22px; background: var(--overview-accent); mask: center / contain no-repeat; }
+.fc-account-overview-accounts li { display: flex; align-items: flex-start; gap: 12px; padding: 20px 0; }
+.fc-account-overview-accounts li + li { border-top: 1px solid var(--overview-border); }
+.fc-account-overview-accounts li > div { min-width: 0; }
+.fc-account-overview-accounts strong { font-size: 14px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
+.fc-account-overview-accounts p, .fc-account-overview-accounts li > div > span { display: block; margin-top: 4px; color: var(--overview-muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.fc-account-overview-accounts li > div > span { margin-top: 12px; }
+.fc-account-overview-accounts b { display: block; margin-top: 4px; font-size: 19px; font-weight: 500; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fc-account-overview-error { margin-top: 20px; color: var(--fc-error, #ffa5a5); font-size: 14px; line-height: 1.6; }
+@media (max-width: 1100px) { .fc-account-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 450px) { .fc-account-overview-metrics { grid-template-columns: minmax(0, 1fr); } }
