@@ -15,7 +15,7 @@ export type AuthUser = {
   verificationDelivery?: 'inbox' | 'development' | 'unavailable';
   verificationSent?: boolean;
   sandboxPlanChanges?: boolean;
-  permissions: { maxBudgetCategories: number | null; maxSavingsGoals: number | null; maxBankAccounts: number | null; monthlyReports: boolean; businessAccounts: boolean };
+  permissions: { maxBudgetCategories: number | null; maxBankAccounts: number | null; monthlyReports: boolean; businessAccounts: boolean };
 };
 
 export type SignupCredentials = {

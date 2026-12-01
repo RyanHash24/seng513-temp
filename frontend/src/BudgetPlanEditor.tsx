@@ -110,7 +110,7 @@ function Catalogue({ categories, onChange, onClose, focusCategory }: { categorie
         </section>;
       })}
     </div>
-    <footer className="plan-catalogue-footer"><div><p>Selections are added to this draft. Save the plan to keep them.</p><p className="plan-dialog-note">Savings, transfers and credit card payments stay outside spending categories.</p></div><button type="button" className="plan-primary" onClick={onClose}>Done</button></footer>
+    <footer className="plan-catalogue-footer"><div><p>Selections are added to this draft. Save the plan to keep them.</p><p className="plan-dialog-note">Transfers and credit card payments stay outside spending categories.</p></div><button type="button" className="plan-primary" onClick={onClose}>Done</button></footer>
   </Modal>;
 }
 

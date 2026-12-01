@@ -13,7 +13,6 @@ type SettingsData = {
   currency: string;
   notifications: boolean;
   budgetAlerts: boolean;
-  savingsReminders: boolean;
 };
 
 type SettingsProps = {
@@ -38,7 +37,6 @@ const defaults: SettingsData = {
   currency: "CAD",
   notifications: true,
   budgetAlerts: true,
-  savingsReminders: true,
 };
 
 const sections = {
@@ -76,11 +74,6 @@ const notificationOptions = [
     key: "budgetAlerts",
     label: "Budget alerts",
     description: "Receive an alert when you approach a budget limit.",
-  },
-  {
-    key: "savingsReminders",
-    label: "Savings reminders",
-    description: "Receive reminders about your savings goals.",
   },
 ] as const;
 
@@ -347,7 +340,6 @@ function copySection(
         ...target,
         notifications: source.notifications,
         budgetAlerts: source.budgetAlerts,
-        savingsReminders: source.savingsReminders,
       };
     case "budget":
       return { ...target, currency: source.currency };

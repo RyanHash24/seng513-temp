@@ -6,7 +6,7 @@ function effectiveRole(row, now = new Date()) {
 }
 function permissions(role) {
   const full = role === 'trial' || role === 'premium';
-  return { maxBudgetCategories: full ? null : 3, maxSavingsGoals: full ? null : 2,
+  return { maxBudgetCategories: full ? null : 3,
     maxBankAccounts: full ? null : 1, monthlyReports: full, businessAccounts: full };
 }
 function requirePermission(feature) {
@@ -17,7 +17,6 @@ function requirePermission(feature) {
 // user row serializes concurrent quota checks and reads the current plan again.
 async function checkQuota(client, userId, resource, scope = 'personal', budgetId, sandboxPlans = false) {
   const rules = {
-    savingsGoals: ['maxSavingsGoals', "SELECT count(*) FROM savings_goals WHERE user_id=$1 AND status = 'active'"],
     bankAccounts: ['maxBankAccounts', "SELECT count(*) FROM accounts a JOIN bank_connections b ON b.id=a.connection_id AND b.user_id=a.user_id WHERE a.user_id=$1 AND a.source='plaid' AND a.archived_at IS NULL AND b.status <> 'disconnected'"],
     budgetCategories: ['maxBudgetCategories', "SELECT count(*) FROM budget_allocations a JOIN budgets b ON b.id=a.budget_id AND b.user_id=a.user_id WHERE a.user_id=$1 AND b.id=$2"],
   };

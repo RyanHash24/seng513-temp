@@ -13,7 +13,6 @@ import AuthGate from "./AuthGate";
 import { authRequest, readUser, type AuthUser } from "./auth";
 import Plans from "./Plans";
 import { describePlan } from "./planPresentation";
-import SavingsGoals from "./SavingsGoals";
 import Settings from "./Settings";
 import Transactions from "./Transactions";
 import logo from "./assets/auth/finclear-logo.png";
@@ -35,12 +34,11 @@ const labels = {
   accounts: "Accounts",
   reports: "Reports",
   settings: "Settings",
-  savings: "Savings Goals",
   plans: "Plans & billing",
 } as const;
 
 type Page = keyof typeof labels;
-type NavigationPage = Exclude<Page, "savings" | "plans">;
+type NavigationPage = Exclude<Page, "plans">;
 type Panel = "search" | "notifications" | "profile" | "help";
 type Theme = "dark" | "light" | "system";
 
@@ -571,7 +569,7 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
   );
 
   const activeMobilePage =
-    page === "savings" || page === "plans" ? "settings" : page;
+    page === "plans" ? "settings" : page;
   const workspace =
     page === "reports" ? `${viewer.firstName}’s workspace` : "Personal workspace";
   const collapseLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
@@ -779,9 +777,6 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
                   <button type="button" className="fc-control" onClick={() => navigate("settings")}>
                     Settings
                   </button>
-                  <button type="button" className="fc-control" onClick={() => navigate("savings")}>
-                    Savings Goals
-                  </button>
                   <button type="button" className="fc-control" onClick={() => void signOut()} disabled={loggingOut}>
                     {loggingOut ? "Logging out…" : "Log out"}
                   </button>
@@ -827,7 +822,6 @@ function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordC
         {page === "transactions" && <Transactions userId={user.id} hasLinkedAccounts={savedAccounts.accounts.length > 0} onViewAccounts={() => navigate("accounts")} />}
         {page === "accounts" && <Accounts connectOnOpen={connectAccountOnOpen} />}
         {page === "reports" && <Reports userId={user.id} canAccessReports={planAccount.permissions.monthlyReports} onViewPlans={() => navigate("plans")} onViewBudget={() => navigate("budgets")} onViewAccounts={() => navigate("accounts")} />}
-        {page === "savings" && <SavingsGoals />}
         {page === "plans" && <Plans account={planAccount} onChangePlan={async role => {
           const updated = await readUser(await authRequest("sandbox-plan", { userId: user.id, role }));
           setPlanSnapshot({ source: user, account: updated });

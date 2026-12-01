@@ -74,7 +74,7 @@ function PrivacyDialog({ action, user, onClose, onDeleted }: {
     {deleting ? <>
       <p>This permanently removes your profile and saved financial records from FinClear’s active database, disconnects your linked Sandbox banks and signs you out.</p>
       <p>Your budget and account preferences saved in this browser are cleared. Copies in other browsers, downloaded files and backups aren’t erased. Your bank accounts remain open. This action cannot be undone.</p>
-    </> : <p>Confirm your password to prepare a JSON file containing your profile, settings, connected accounts, transactions, budgets, savings and notifications.</p>}
+    </> : <p>Confirm your password to prepare a JSON file containing your profile, settings, connected accounts, transactions, budgets and notifications.</p>}
     {file ? <div className="fc-privacy-ready">
       <p role="status">Your export is ready. It also includes your budget and account preferences saved in this browser. Passwords and bank access tokens are excluded.</p>
       <a className="fc-privacy-download" href={file.url} download={file.filename} onClick={() => setDownloadRequested(true)}>Download JSON</a>
