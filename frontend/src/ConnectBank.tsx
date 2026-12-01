@@ -3,6 +3,7 @@ import AuthBrand from './AuthBrand';
 import AuthPolicy from './AuthPolicy';
 import PlaidConnectButton from './PlaidConnectButton';
 import './Signup.css';
+import { useAuthTheme } from './useAuthTheme';
 
 const benefits = [
   ['Choose the accounts you share', 'Select your bank and the accounts you want to link.'],
@@ -11,15 +12,19 @@ const benefits = [
 ];
 
 export default function ConnectBank({ onContinue, onBack = onContinue }: { onContinue: () => void; onBack?: () => void }) {
+  const theme = useAuthTheme();
   const [notice, setNotice] = useState('');
   const [policy, setPolicy] = useState<'privacy' | 'terms' | null>(null);
-  if (policy) return <AuthPolicy policy={policy} onBack={() => setPolicy(null)} />;
-  return <main className="login-page onboarding-page">
-    <header><AuthBrand /><span>Create your account</span></header>
+  if (policy) return <AuthPolicy policy={policy} theme={theme} onBack={() => setPolicy(null)} />;
+  return <main className="login-page onboarding-page" data-theme={theme}>
+    <header className="onboarding-header">
+      <AuthBrand /><span className="onboarding-caption">Create your account</span>
+      <h1 className="onboarding-mobile-title">Connect your bank</h1>
+    </header>
     <div className="onboarding-layout">
       <section className="signup-introduction" aria-labelledby="connect-heading">
-        <div className="signup-progress-heading"><button className="login-link" onClick={onBack}>← Back</button><span>Step 2 of 2</span></div>
-        <div className="signup-progress" role="progressbar" aria-label="Account setup" aria-valuenow={2} aria-valuemin={0} aria-valuemax={2}><span /><span /></div>
+        <div className="signup-progress-heading"><button className="login-link" onClick={onBack}>← Back to plans</button><span>Step 3 of 3</span></div>
+        <div className="signup-progress" role="progressbar" aria-label="Account setup" aria-valuenow={3} aria-valuemin={0} aria-valuemax={3}><span /><span /><span /></div>
         <h1 id="connect-heading">Connect your bank</h1>
         <p>Bring your balances and transactions together so your budget starts with a clearer picture.</p>
         <div className="onboarding-benefits">{benefits.map(([heading, text], index) => <div key={heading}><span>{index + 1}</span><div><strong>{heading}</strong><p>{text}</p></div></div>)}</div>

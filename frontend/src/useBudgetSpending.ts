@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { useCallback, useEffect, useState } from 'react';
 import { plaidRequest, type PlaidEnvironment } from './plaid';
 import type { BudgetSpendingEntry } from './budgetSpendingData';
@@ -15,9 +16,9 @@ export function useBudgetSpending(environment: PlaidEnvironment | undefined, acc
     void plaidRequest<{ entries: BudgetSpendingEntry[] }>(`budget-spending?${query}`, environment, { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setResult({ key, entries: data.entries, error: '', loading: false }); })
       .catch(cause => { if (!controller.signal.aborted) setResult({ key, entries: [], loading: false,
-        error: cause instanceof Error ? cause.message : 'Unable to calculate spending.' }); });
+        error: requestError(cause, 'Unable to calculate budget spending.') }); });
     return () => controller.abort();
   }, [key, environment, ids, start, end]);
-  if (!key) return { entries: [], error: '', loading: false, reload };
-  return result.key === key ? { ...result, reload } : { entries: [], error: '', loading: true, reload };
+  if (!key) return { entries: [] as BudgetSpendingEntry[], error: '', loading: false, reload };
+  return result.key === key ? { ...result, reload } : { entries: [] as BudgetSpendingEntry[], error: result.error, loading: true, reload };
 }

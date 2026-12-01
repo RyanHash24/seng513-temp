@@ -1,5 +1,5 @@
 export type PlaidEnvironment = 'sandbox' | 'production';
-export type PlaidStatus = { environment: PlaidEnvironment; configured: boolean };
+export type PlaidStatus = { environment: PlaidEnvironment; configured: boolean; otherWorkspace?: string; maxBankAccounts?: number | null };
 export type LinkedAccount = {
   id: string; name: string; mask: string | null; currency: string;
   accountType: string; connectionId: string; connectionStatus: string;

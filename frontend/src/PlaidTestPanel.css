@@ -25,3 +25,6 @@
   .plaid-test-panel .bank-sync-row { padding: 12px; gap: 16px; }
   .plaid-test-panel .linked-accounts li { padding: 12px; }
 }
+.plaid-workspace-switch { margin-block-end: 1rem; }
+.plaid-workspace-switch p { margin: .4rem 0; }
+.plaid-workspace-switch a { display: inline-block; padding: .45rem 0; color: inherit; text-decoration: underline; }

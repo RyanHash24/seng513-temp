@@ -1,0 +1,17 @@
+.fc-retry-spinner {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-inline-end: 0.5em;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  vertical-align: -0.1em;
+  animation: fc-retry-spin 0.8s linear infinite;
+}
+
+@keyframes fc-retry-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fc-retry-spinner { animation: none; }
+}

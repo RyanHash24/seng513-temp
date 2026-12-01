@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
     session_version integer NOT NULL DEFAULT 0,
     google_subject text,
     access_role text NOT NULL DEFAULT 'trial' CHECK (access_role IN ('guest', 'free', 'trial', 'premium')),
+    sandbox_plan_role text CHECK (sandbox_plan_role IN ('free', 'premium')),
     trial_ends_at timestamptz,
     premium_ends_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),

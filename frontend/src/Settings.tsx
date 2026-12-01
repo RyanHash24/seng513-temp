@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Appearance from "./Appearance";
+import DataPrivacy from "./DataPrivacy";
+import SecuritySettings from "./SecuritySettings";
 import PlaidTestPanel from "./PlaidTestPanel";
+import { SubscriptionPlans } from "./PlanStatus";
 import type { AuthUser } from "./auth";
 import "./Settings.css";
 
@@ -10,7 +13,6 @@ type SettingsData = {
   currency: string;
   notifications: boolean;
   budgetAlerts: boolean;
-  savingsReminders: boolean;
 };
 
 type SettingsProps = {
@@ -21,6 +23,11 @@ type SettingsProps = {
   onSectionChange?: (label: string) => void;
   onViewAccounts?: () => void;
   onThemeChange?: (theme: "dark" | "light" | "system") => void;
+  onViewPlans?: () => void;
+  onAccountDeleted: (message: string) => void;
+  onSessionEnded: (message: string) => void;
+  onPasswordChanged: () => void;
+  initialSection?: "profile" | "subscription";
 };
 
 
@@ -30,7 +37,6 @@ const defaults: SettingsData = {
   currency: "CAD",
   notifications: true,
   budgetAlerts: true,
-  savingsReminders: true,
 };
 
 const sections = {
@@ -50,12 +56,6 @@ type EditableSection = "profile" | "notifications" | "budget";
 
 const sectionOrder = Object.keys(sections) as Section[];
 
-const pendingSections = {
-  security: "Password and sign-in controls will be available once authentication is connected.",
-  subscription: "Plan information will appear when subscription data is connected.",
-  privacy: "Account data export and deletion controls are pending.",
-};
-
 const currencies = [
   ["CAD", "Canadian Dollar"],
   ["USD", "US Dollar"],
@@ -74,11 +74,6 @@ const notificationOptions = [
     key: "budgetAlerts",
     label: "Budget alerts",
     description: "Receive an alert when you approach a budget limit.",
-  },
-  {
-    key: "savingsReminders",
-    label: "Savings reminders",
-    description: "Receive reminders about your savings goals.",
   },
 ] as const;
 
@@ -120,6 +115,7 @@ const styles = `
     border-color: transparent;
     color: var(--settings-muted);
     text-align: left;
+    transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
   }
 
   .fc-settings-nav button[aria-current="true"] {
@@ -128,7 +124,17 @@ const styles = `
     font-weight: 600;
   }
 
-  .fc-settings button:hover { border-color: var(--settings-accent); }
+  @media (hover: hover) and (pointer: fine) {
+    .fc-settings-nav button:not([aria-current="true"]):hover {
+      background-color: var(--settings-selected);
+      color: var(--fc-text, #eafaf0);
+      border-color: transparent;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fc-settings-nav button { transition: none; }
+  }
 
   .fc-settings :is(button, input, select):focus-visible {
     outline: 2px solid var(--settings-accent);
@@ -334,7 +340,6 @@ function copySection(
         ...target,
         notifications: source.notifications,
         budgetAlerts: source.budgetAlerts,
-        savingsReminders: source.savingsReminders,
       };
     case "budget":
       return { ...target, currency: source.currency };
@@ -349,11 +354,16 @@ export default function Settings({
   onSectionChange,
   onViewAccounts,
   onThemeChange,
+  onViewPlans,
+  onAccountDeleted,
+  onSessionEnded,
+  onPasswordChanged,
+  initialSection = "profile",
 }: SettingsProps) {
   const storageKey = `finclear-settings:${user.id}`;
   const [savedSettings, setSavedSettings] = useState(() => loadSettings(storageKey, user));
   const [draft, setDraft] = useState(savedSettings);
-  const [section, setSection] = useState<Section>("profile");
+  const [section, setSection] = useState<Section>(initialSection);
   const [feedback, setFeedback] = useState<
     { message: string; error: boolean } | null
   >(null);
@@ -425,7 +435,7 @@ export default function Settings({
         ))}
       </nav>
 
-      <section className="fc-settings-panel" aria-labelledby="settings-panel-title">
+      <section className="fc-settings-panel fc-section-transition" key={section} aria-labelledby="settings-panel-title">
         <header>
           <h1 id="settings-panel-title">{title}</h1>
           <p className="fc-settings-description">{description}</p>
@@ -552,11 +562,11 @@ export default function Settings({
           </form>
         )}
 
-        {(section === "security" || section === "subscription" || section === "privacy") && (
-          <div className="fc-settings-body">
-            <p className="fc-settings-description">{pendingSections[section]}</p>
-          </div>
-        )}
+        {section === "subscription" && <div className="fc-settings-body"><SubscriptionPlans account={user} onViewPlans={onViewPlans} /></div>}
+
+        {section === "privacy" && <DataPrivacy user={user} onDeleted={onAccountDeleted} />}
+
+        {section === "security" && <SecuritySettings onSignedOut={onSessionEnded} onPasswordChanged={onPasswordChanged} />}
 
         {feedback && (
           <p

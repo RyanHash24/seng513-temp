@@ -24,3 +24,8 @@ test('missing, corrupted and invalid plans never become a fictitious active budg
     assert.equal(loadBudgetPlan('alice', storage({ [budgetStorageKey('alice')]: raw })), null);
   }
 });
+
+test('legacy import keeps spending allocations and discards fields outside the budget model', () => {
+  const value = { ...plan, expectedIncome: 420000, retiredFeature: true };
+  assert.deepEqual(loadBudgetPlan('alice', storage({ [budgetStorageKey('alice')]: JSON.stringify(value) })), plan);
+});

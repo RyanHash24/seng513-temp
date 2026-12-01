@@ -1,11 +1,18 @@
+import SpendingBreakdown from "./SpendingBreakdown";
 import calendarIcon from "./assets/overview/calendar.svg";
-import groceriesIcon from "./assets/overview/groceries.svg";
-import transportIcon from "./assets/overview/transport.svg";
-import { overviewPreview, type OverviewSnapshot } from "./overviewData";
+import activityIcon from "./assets/navigation/activity.svg";
+import budgetIcon from "./assets/navigation/budget.svg";
+import homeIcon from "./assets/budget/category-home.svg";
+import foodIcon from "./assets/budget/category-food.svg";
+import transportIcon from "./assets/budget/category-transportation.svg";
+import shoppingIcon from "./assets/budget/category-shopping.svg";
+import subscriptionsIcon from "./assets/budget/category-subscriptions.svg";
+import { overviewGreeting, type OverviewSnapshot } from "./overviewData";
 import "./Dashboard.css";
 
 type DashboardProps = {
-  data?: OverviewSnapshot;
+  data: OverviewSnapshot;
+  unavailableAccounts: boolean;
   onViewActivity?: () => void;
   onReviewBudget?: () => void;
   onViewPlans?: () => void;
@@ -17,8 +24,10 @@ const wholeMoney = new Intl.NumberFormat("en-CA", {
 });
 const shortDate = new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", timeZone: "UTC" });
 const fullDate = new Intl.DateTimeFormat("en-CA", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-const chartColors = ["var(--overview-chart-green)", "var(--overview-chart-secondary)", "var(--overview-chart-gray)"];
-const icons = { groceries: groceriesIcon, transport: transportIcon };
+const categoryIcons: Record<string, string> = {
+  'home & bills': homeIcon, 'food & drink': foodIcon, groceries: foodIcon,
+  transportation: transportIcon, shopping: shoppingIcon, subscriptions: subscriptionsIcon,
+};
 const dayMilliseconds = 86_400_000;
 
 function parseDay(day: string) {
@@ -36,7 +45,8 @@ function periodLabel(start: Date, end: Date) {
 }
 
 export default function Dashboard({
-  data = overviewPreview,
+  data,
+  unavailableAccounts,
   onViewActivity,
   onReviewBudget,
   onViewPlans,
@@ -50,17 +60,14 @@ export default function Dashboard({
   const part = (name: Intl.DateTimeFormatPartTypes) => Number(localDate.find(item => item.type === name)?.value);
   const today = Date.UTC(part("year"), part("month") - 1, part("day"));
   const daysLeft = Math.max(0, Math.ceil((end.getTime() - today) / dayMilliseconds));
-  const hour = Number(new Intl.DateTimeFormat("en-GB", {
-    hour: "numeric", hourCycle: "h23", timeZone: data.timeZone,
-  }).format(now));
-  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const greeting = overviewGreeting(data.viewer.firstName, now, data.timeZone);
   const month = new Intl.DateTimeFormat("en-CA", {
     month: "long", year: "numeric", timeZone: data.timeZone,
   }).format(now);
   const todayLabel = new Intl.DateTimeFormat("en-CA", {
     month: "short", day: "numeric", timeZone: data.timeZone,
   }).format(now);
-  const remaining = data.period.allocated - data.period.spent;
+  const remaining = (Math.round(data.period.allocated * 100) - Math.round(data.period.spent * 100)) / 100;
   const scheduled = today < start.getTime();
   const status = scheduled ? "Plan scheduled" : today > end.getTime()
     ? "Cycle complete" : remaining < 0 ? "Over budget" : "Within budget";
@@ -68,13 +75,7 @@ export default function Dashboard({
     ? (data.period.spent / data.period.allocated) * 100 : data.period.spent > 0 ? 100 : 0;
   const progress = Math.max(0, Math.min(100, percentage));
   const spending = data.spending.filter(item => item.amount > 0);
-  const chartTotal = spending.reduce((total, item) => total + item.amount, 0);
-  const chart = spending.reduce((result, item, index) => {
-    const angle = index === spending.length - 1 ? 360 : result.angle + item.amount / chartTotal * 360;
-    return { angle, stops: [...result.stops, `${chartColors[index % chartColors.length]} ${result.angle}deg ${angle}deg`] };
-  }, { angle: 0, stops: [] as string[] });
-  const chartBackground = chart.stops.length
-    ? `conic-gradient(${chart.stops.join(", ")})` : "var(--overview-border)";
+  const credits = data.spending.filter(item => item.amount < 0);
   const elapsedMinutes = data.updatedAt
     ? Math.max(0, Math.floor((now.getTime() - new Date(data.updatedAt).getTime()) / 60_000)) : null;
   const updatedLabel = elapsedMinutes === null ? null : elapsedMinutes === 0
@@ -82,18 +83,21 @@ export default function Dashboard({
       ? `Updated ${elapsedMinutes} minute${elapsedMinutes === 1 ? "" : "s"} ago`
       : `Updated ${shortDate.format(new Date(data.updatedAt!))}`;
   const trialEnd = data.viewer.role === "trial" && data.viewer.trialEndsAt
-    ? shortDate.format(parseDay(data.viewer.trialEndsAt)) : null;
-  const footer = [data.isPreview ? "Preview data" : null, updatedLabel,
-    `${data.linkedAccountCount} linked account${data.linkedAccountCount === 1 ? "" : "s"}`, "All amounts in CAD"].filter(Boolean).join(" · ");
+    ? shortDate.format(new Date(data.viewer.trialEndsAt)) : null;
+  const footer = [updatedLabel,
+    `${data.linkedAccountCount} linked account${data.linkedAccountCount === 1 ? "" : "s"}`, "Budget amounts in CAD"].filter(Boolean).join(" · ");
 
   return (
     <div className="fc-overview">
       <header className="fc-overview-heading">
         <div>
-          <h1>{`${greeting}, ${data.viewer.firstName}`}</h1>
-          <p className="fc-overview-muted">{month} · A little more clarity on your month.</p>
+          <h1>{greeting}</h1>
+          <p className="fc-overview-muted">A little more clarity on your month.</p>
         </div>
-        <span className="fc-overview-month"><img src={calendarIcon} alt="" />{month}</span>
+        <div className="fc-overview-toolbar">
+          <span className="fc-overview-month"><img src={calendarIcon} alt="" />{month}</span>
+          {onReviewBudget && <button type="button" className="fc-overview-button" onClick={onReviewBudget}>View budget</button>}
+        </div>
       </header>
 
       {trialEnd && (
@@ -103,35 +107,63 @@ export default function Dashboard({
         </div>
       )}
 
+      <section className="fc-overview-card fc-overview-budget" aria-labelledby="overview-budget-title">
+        <header className="fc-overview-card-heading">
+          <div className="fc-overview-section-title"><span className="fc-overview-section-icon" aria-hidden="true"><img src={budgetIcon} alt="" /></span><h2 id="overview-budget-title">Spending this cycle</h2></div>
+          <span className={`fc-overview-status-pill${remaining < 0 ? " fc-overview-budget-over" : ""}`}>{status}</span>
+        </header>
+        <div className="fc-overview-cycle-heading">
+          <button type="button" className="fc-overview-cycle" onClick={onReviewBudget} disabled={!onReviewBudget} aria-label="Review your budget">
+            {periodLabel(start, end)}
+          </button>
+          <p className="fc-overview-cycle-note fc-overview-muted"><span>Today · {todayLabel}</span><span aria-hidden="true">·</span><span>{`${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`}</span></p>
+        </div>
+        {unavailableAccounts && <p className="fc-overview-account-notice">A selected account needs attention. Totals include its available saved activity.</p>}
+        <dl className="fc-overview-budget-stats">
+          <div className="fc-overview-budget-stat"><dt>Spent this cycle</dt><dd>{summaryMoney(data.period.spent)}</dd></div>
+          <div className="fc-overview-budget-stat"><dt>{remaining < 0 ? "Over budget" : "Left to spend"}</dt><dd className={remaining < 0 ? "fc-overview-budget-over" : undefined}>{summaryMoney(Math.abs(remaining))}</dd></div>
+          <div className="fc-overview-budget-stat"><dt>Spending budget</dt><dd>{summaryMoney(data.period.allocated)}</dd></div>
+        </dl>
+        <progress className={`fc-overview-budget-track${remaining < 0 ? ' fc-overview-track-over' : ''}`} aria-label="Percentage of budget spent" value={progress} max={100} />
+        <div className="fc-overview-budget-caption"><span>{data.period.spent < 0 ? 'Net refunds this cycle' : `${Math.round(percentage)}% of spending budget used`}</span><span>Budget amounts in CAD</span></div>
+      </section>
+
       <div className="fc-overview-grid">
         <div className="fc-overview-column">
-          <section className="fc-overview-card fc-overview-budget" aria-label="Current budget cycle">
-            <button type="button" className="fc-overview-cycle" onClick={onReviewBudget} disabled={!onReviewBudget} aria-label={`Review budget for ${periodLabel(start, end)}`}>
-              {periodLabel(start, end)}
-            </button>
-            <p className="fc-overview-cycle-note fc-overview-muted"><span>Today · {todayLabel}</span><span aria-hidden="true">·</span><span>{`${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`}</span></p>
-            <p className={`fc-overview-cycle-status${remaining < 0 ? " fc-overview-budget-over" : ""}`}>{status}</p>
-            <dl className="fc-overview-budget-stats">
-              <div className="fc-overview-budget-stat"><dt>Spent</dt><dd>{summaryMoney(data.period.spent)}</dd></div>
-              <div className="fc-overview-budget-stat"><dt>{remaining < 0 ? "Over budget" : "Left to spend"}</dt><dd className={remaining < 0 ? "fc-overview-budget-over" : undefined}>{summaryMoney(Math.abs(remaining))}</dd></div>
-            </dl>
-            <progress className="fc-overview-budget-track" aria-label="Percentage of budget spent" value={progress} max={100} />
-            <div className="fc-overview-budget-caption"><span>Total allocated this month</span><span>{summaryMoney(data.period.allocated)}</span></div>
+          <section className="fc-overview-card fc-overview-categories" aria-labelledby="overview-categories-title">
+            <header className="fc-overview-card-heading"><div><h2 id="overview-categories-title">Spending by category</h2><p className="fc-overview-card-note">Spending against your category budgets this cycle.</p></div></header>
+            {spending.length ? <ul className="fc-overview-category-list">
+              {spending.map(item => {
+                const usage = item.allocated > 0 ? item.amount / item.allocated * 100 : 100;
+                const tone = item.amount >= item.allocated ? 'danger' : usage >= 80 ? 'warning' : 'healthy';
+                const label = item.allocated > 0
+                  ? `${new Intl.NumberFormat('en-CA', { maximumFractionDigits: 1 }).format(usage)}% used`
+                  : 'No budget';
+                return <li key={item.category}>
+                <span className="fc-overview-category-icon" aria-hidden="true"><img src={categoryIcons[item.category.toLowerCase()] ?? budgetIcon} alt="" /></span>
+                <div className="fc-overview-category-details">
+                  <div className="fc-overview-category-label"><strong>{item.category}</strong><span>{summaryMoney(item.amount)} spent</span></div>
+                  <div className="fc-overview-category-share"><span className={`fc-overview-category-track fc-overview-usage-${tone}`} aria-hidden="true"><span style={{ width: `${Math.min(100, usage)}%` }} /></span><span>{label}</span></div>
+                </div>
+              </li>})}
+            </ul> : <p className="fc-overview-empty">No purchases to show this cycle.</p>}
+            {credits.length > 0 && <div className="fc-overview-refunds"><p>Categories with net refunds</p>{credits.map(item => <div key={item.category}><span>{item.category}</span><strong>{summaryMoney(-item.amount)}</strong></div>)}</div>}
+            {onReviewBudget && <button type="button" className="fc-overview-link fc-overview-category-action" onClick={onReviewBudget}>Review category budgets <span aria-hidden="true">→</span></button>}
           </section>
 
           <section className="fc-overview-card fc-overview-activity-card" aria-labelledby="overview-activity-title">
             <header className="fc-overview-card-heading">
-              <h2 id="overview-activity-title">Recent activity</h2>
+              <h2 id="overview-activity-title">Recent activity this cycle</h2>
               {onViewActivity && <button type="button" className="fc-overview-link" onClick={onViewActivity}>See all activity <span aria-hidden="true">→</span></button>}
             </header>
             {data.recentTransactions.length ? (
               <ul className="fc-overview-activity">
                 {data.recentTransactions.map(transaction => (
                   <li key={transaction.id}>
-                    <span className="fc-overview-merchant-icon"><img src={icons[transaction.icon]} alt="" /></span>
+                    <span className="fc-overview-merchant-icon"><img src={activityIcon} alt="" /></span>
                     <div className="fc-overview-merchant"><strong>{transaction.merchant}</strong><p>{transaction.category} · {transaction.account}</p></div>
                     <time dateTime={transaction.date}>{shortDate.format(parseDay(transaction.date))}</time>
-                    <span className={`fc-overview-transaction-amount${transaction.direction === "income" ? " fc-overview-positive" : ""}`}>{transaction.direction === "income" ? "+" : "−"}{money.format(Math.abs(transaction.amount))}</span>
+                    <span className={`fc-overview-transaction-amount${transaction.amount > 0 ? " fc-overview-positive" : ""}`}>{new Intl.NumberFormat("en-CA", { style: "currency", currency: transaction.currency, currencyDisplay: transaction.currency === "CAD" ? "symbol" : "code", signDisplay: "exceptZero" }).format(transaction.amount)}</span>
                   </li>
                 ))}
               </ul>
@@ -139,24 +171,19 @@ export default function Dashboard({
           </section>
         </div>
 
-        <div className="fc-overview-column">
+        <div className="fc-overview-column fc-overview-side-column">
+          <section className="fc-overview-card fc-overview-spending" aria-labelledby="overview-spending-title">
+            <h2 id="overview-spending-title">Spending breakdown</h2>
+            <SpendingBreakdown groups={data.spending.map(item => ({ name: item.category, amount: Math.round(item.amount * 100) }))} />
+          </section>
+
           <section className="fc-overview-card fc-overview-monthly-plan" aria-labelledby="overview-plan-title">
             <h2 id="overview-plan-title">Your monthly plan</h2>
             <dl className="fc-overview-plan">
-              <div className="fc-overview-plan-row"><dt>Spent so far</dt><dd>{summaryMoney(data.period.spent)}</dd></div>
-              <div className="fc-overview-plan-row"><dt>Total allocated</dt><dd>{summaryMoney(data.period.allocated)}</dd></div>
-              <div className="fc-overview-plan-row"><dt>{remaining < 0 ? "Over budget" : "Left to spend"}</dt><dd>{summaryMoney(Math.abs(remaining))}</dd></div>
+              <div className="fc-overview-plan-row"><dt>Spending budget</dt><dd>{summaryMoney(data.period.allocated)}</dd></div>
             </dl>
-          </section>
-
-          <section className="fc-overview-card fc-overview-spending" aria-labelledby="overview-spending-title">
-            <h2 id="overview-spending-title">Where you spent</h2>
-            <div className="fc-overview-donut" style={{ background: chartBackground }} role="img" aria-label={`Spending by category: ${spending.map(item => `${item.category} ${summaryMoney(item.amount)}`).join(", ") || "No spending"}`}>
-              <div className="fc-overview-donut-center" aria-hidden="true"><strong>{summaryMoney(data.period.spent)}</strong><span>spent this cycle</span></div>
-            </div>
-            {spending.length ? <ul className="fc-overview-legend">
-              {spending.map((item, index) => <li key={item.category} className="fc-overview-legend-row"><span><span className="fc-overview-swatch" style={{ backgroundColor: chartColors[index % chartColors.length] }} aria-hidden="true" />{item.category}</span><span>{summaryMoney(item.amount)}</span></li>)}
-            </ul> : <p className="fc-overview-empty">No spending this cycle.</p>}
+            <p className="fc-overview-card-note">Your spending limit and category allocations for this budget cycle.</p>
+            {onReviewBudget && <button type="button" className="fc-overview-outline-button" onClick={onReviewBudget}>Review your plan</button>}
           </section>
         </div>
       </div>

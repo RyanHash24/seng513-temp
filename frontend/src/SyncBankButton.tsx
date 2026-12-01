@@ -1,3 +1,4 @@
+import { requestError } from './requestError';
 import { useState } from 'react';
 import { plaidRequest, type PlaidEnvironment } from './plaid';
 
@@ -16,7 +17,7 @@ export default function SyncBankButton({ connectionId, onSynced, environment, in
       setMessage(investment ? `${data.added} added, ${data.modified} updated. Available investment activity synced; older history may arrive later.` : `${data.added} added, ${data.modified} updated, ${data.removed} removed.${waiting ? ' Bank history is still loading. Sync again shortly.' : ''}${data.skipped ? ` ${data.skipped} updates belong to accounts that are not saved here.` : ''}`);
       onSynced();
     } catch (cause) {
-      setFailed(true); setMessage(cause instanceof Error ? cause.message : 'Unable to sync transactions.'); onSynced();
+      setFailed(true); setMessage(requestError(cause, investment ? 'Unable to sync investment activity.' : 'Unable to sync bank transactions.')); onSynced();
     } finally { setBusy(false); }
   }
   return <div className="bank-sync-control">

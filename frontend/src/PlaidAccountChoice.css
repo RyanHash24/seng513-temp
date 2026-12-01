@@ -1,0 +1,16 @@
+.plaid-account-choice { display: grid; gap: 14px; max-width: 600px; color: inherit; }
+.plaid-account-choice h3, .plaid-account-choice p { margin: 0; }
+.plaid-account-choice p { font-size: 14px; line-height: 1.6; }
+.plaid-account-limit { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; padding: 16px; border-left: 3px solid var(--fc-accent, var(--login-accent, #21804f)); border-radius: 10px; background: var(--fc-selected, var(--signup-selected, #163d2a)); }
+.plaid-account-limit-count { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; color: var(--fc-accent, var(--login-accent, #21804f)); background: var(--fc-subtle, var(--signup-input, #172b23)); font-size: 26px; font-weight: 700; line-height: 1; }
+.plaid-account-limit strong { display: block; color: inherit; font-size: 16px; line-height: 1.4; }
+.plaid-account-choice .plaid-account-limit p { margin-top: 4px; font-size: 13px; line-height: 1.5; }
+.plaid-account-choice fieldset { display: grid; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.plaid-account-choice legend { margin-bottom: 10px; font-size: 13px; }
+.plaid-account-choice label { display: flex; align-items: center; gap: 12px; border: 1px solid var(--fc-border, var(--signup-border, #496454)); padding: 12px; border-radius: 10px; cursor: pointer; }
+.plaid-account-choice label:has(input:checked) { border-color: var(--fc-accent, var(--login-accent, #21804f)); }
+.plaid-account-choice input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--fc-accent, var(--login-accent, #21804f)); }
+.plaid-account-choice label span { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.plaid-account-choice small { font-size: 12px; }
+.plaid-account-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.plaid-account-choice [role='alert'] { color: var(--fc-danger-text, #cf4343); }

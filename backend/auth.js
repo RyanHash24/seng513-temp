@@ -4,13 +4,13 @@ const jwt = require('jsonwebtoken');
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const { effectiveRole, permissions, requirePermission } = require('./entitlements');
-const { digest, token, validPassword, transaction, makeLink, consume } = require('./account-flows');
+const { digest, token, validPassword, transaction, makeLink, consume, passwordChangeNotice } = require('./account-flows');
 const { createHash } = require('node:crypto');
 
 const deriveKey = promisify(scrypt);
 const COOKIE = 'finclear_auth';
 const JWT_OPTIONS = { issuer: 'finclear', audience: 'finclear-web' };
-const USER_FIELDS = 'id, first_name, last_name, email, access_role, trial_ends_at, premium_ends_at, email_verified_at, session_version';
+const USER_FIELDS = 'id, first_name, last_name, email, access_role, trial_ends_at, premium_ends_at, email_verified_at, session_version, plan_selected_at';
 // missing email still perfrms the same password derivation as a registered user.
 const DUMMY_HASH = `scrypt$16384$8$1$${'00'.repeat(16)}$${'00'.repeat(64)}`;
 const SIGNUP_POLICY_VERSION = 'prototype-2026-11-24';
@@ -30,11 +30,15 @@ async function verifyPassword(password, encoded) {
   return timingSafeEqual(derived, Buffer.from(hash, 'hex'));
 }
 
+function validNewPassword(password) {
+  return validPassword(password);
+}
+
 function publicUser(row) {
-  const role = effectiveRole(row);
+  const role = row.sandbox_plan_role || effectiveRole(row);
   return { id: String(row.id), firstName: row.first_name, lastName: row.last_name, email: row.email, role,
     trialEndsAt: row.trial_ends_at ?? null, premiumEndsAt: row.premium_ends_at ?? null,
-    emailVerified: Boolean(row.email_verified_at), permissions: permissions(role) };
+    emailVerified: Boolean(row.email_verified_at), planSelected: Boolean(row.plan_selected_at), permissions: permissions(role) };
 }
 
 function getJwtSecret() {
@@ -46,9 +50,11 @@ function getJwtSecret() {
   return randomBytes(48).toString('hex');
 }
 
-function createAuth(pool, { secret, production = false, trialDays = 14, origins = ['http://localhost:5173', 'http://127.0.0.1:5173'], mailer, google, fetcher = fetch } = {}) {
+function createAuth(pool, { secret, production = false, trialDays = 14, googleSignInLimit = production ? 10 : 500,
+  origins = ['http://localhost:5173', 'http://127.0.0.1:5173'], sandboxPlans = false, mailer, google, fetcher = fetch } = {}) {
   if (!secret || Buffer.byteLength(secret) < 32) throw new Error('A JWT secret of at least 32 bytes is required.');
   if (!Number.isInteger(trialDays) || trialDays < 1 || trialDays > 90) throw new Error('TRIAL_DAYS must be an integer between 1 and 90.');
+  if (!Number.isSafeInteger(googleSignInLimit) || googleSignInLimit < 1) throw new Error('GOOGLE_SIGN_IN_LIMIT must be a positive integer.');
   const router = express.Router();
   const cookieOptions = { httpOnly: true, secure: production, sameSite: 'strict', path: '/api' };
   function issueSession(res, row) {
@@ -57,12 +63,24 @@ function createAuth(pool, { secret, production = false, trialDays = 14, origins 
   }
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); res.set('Referrer-Policy','no-referrer'); next(); });
   const origin = origins[0];
-  async function deliver(row, purpose) {
-    if (!mailer) return false;
-    try { await mailer(row.email, purpose, await makeLink(pool,row.id,purpose,origin)); return true; }
+  const deliveryMode = mailer?.mode || (mailer ? 'inbox' : 'unavailable');
+  const sessionFields = sandboxPlans ? USER_FIELDS + ', sandbox_plan_role' : USER_FIELDS;
+  function sessionUser(row) {
+    const user = publicUser(row);
+    if (sandboxPlans) user.sandboxPlanChanges = true;
+    user.trialAvailable = !row.trial_ends_at || new Date(row.trial_ends_at) > new Date();
+    user.trialDays = trialDays;
+    if (!user.emailVerified) user.verificationDelivery = deliveryMode;
+    return user;
+  }
+  async function deliver(row, purpose, requestOrigin) {
+    if (deliveryMode === 'unavailable') return false;
+    const linkOrigin = origins.includes(requestOrigin) ? requestOrigin : origin;
+    try { await mailer(row.email, purpose, await makeLink(pool,row.id,purpose,linkOrigin)); return true; }
     catch { console.warn('Authentication email delivery failed'); return false; }
   }
-  const flowLimit = rateLimit({ windowMs: 15*60*1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: {error:'Too many requests. Try again later.'} });
+  const flowLimitOptions = { windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false };
+  const flowLimit = rateLimit({ ...flowLimitOptions, message: {error:'Too many requests. Try again later.'} });
   router.use((req, res, next) => {
     if (req.method !== 'GET' && (!origins.includes(req.get('Origin')) || !req.is('application/json'))) {
       return res.status(403).json({ error: 'Request origin or content type is not allowed.' });
@@ -93,8 +111,8 @@ function createAuth(pool, { secret, production = false, trialDays = 14, origins 
       await client.query('BEGIN');
       const { rows } = await client.query(`INSERT INTO users
         (first_name, last_name, email, password_hash, access_role, trial_ends_at)
-        VALUES ($1, $2, $3, $4, 'trial', now() + $5::int * INTERVAL '1 day')
-        RETURNING ${USER_FIELDS}`, [firstName, surname.join(' '), email.trim().toLowerCase(), passwordHash, trialDays]);
+        VALUES ($1, $2, $3, $4, 'free', NULL)
+        RETURNING ${USER_FIELDS}`, [firstName, surname.join(' '), email.trim().toLowerCase(), passwordHash]);
       const user = rows[0];
       await client.query('INSERT INTO user_settings (user_id) VALUES ($1)', [user.id]);
       await client.query(`INSERT INTO notification_preferences (user_id, event_type)
@@ -103,8 +121,8 @@ function createAuth(pool, { secret, production = false, trialDays = 14, origins 
       await client.query('COMMIT');
       client.release(); client = undefined;
       issueSession(res, user);
-      const verificationSent = await deliver(user, 'verify');
-      return res.status(201).json({ user: publicUser(user), verificationSent });
+      const verificationSent = await deliver(user, 'verify', req.get('Origin'));
+      return res.status(201).json({ user: { ...sessionUser(user), verificationSent }, verificationSent });
     } catch (error) {
       if (client) await client.query('ROLLBACK').catch(() => {});
       if (error.code === '23505') return res.status(409).json({ error: 'An account could not be created with these details. Try logging in or use another email.' });
@@ -118,33 +136,36 @@ function createAuth(pool, { secret, production = false, trialDays = 14, origins 
       const token = cookie ? cookie.slice(COOKIE.length + 1) : '';
       const claims = jwt.verify(token, secret, { ...JWT_OPTIONS, algorithms: ['HS256'], maxAge: '15m' });
       if (typeof claims.sub !== 'string' || !/^[a-f0-9-]{36}$/i.test(claims.sub)) throw new Error('Invalid subject');
-      const { rows } = await pool.query(`SELECT ${USER_FIELDS} FROM users WHERE id = $1`, [claims.sub]);
-      if (!rows[0] || rows[0].access_role === 'guest' || (claims.sv ?? 0) !== (rows[0].session_version ?? 0)) return res.status(401).json({ error: 'Please log in again.' });
-      req.user = publicUser(rows[0]);
+      const version = claims.sv === undefined ? 0 : claims.sv;
+      if (!Number.isSafeInteger(version) || version < 0) throw new Error('Invalid session version');
+      const { rows } = await pool.query(`SELECT ${sessionFields} FROM users WHERE id = $1`, [claims.sub]);
+      if (!rows[0] || rows[0].access_role === 'guest' || version !== (rows[0].session_version ?? 0)) return res.status(401).json({ error: 'Please log in again.' });
+      req.user = sessionUser(rows[0]);
+      req.sessionVersion = version;
       await persistExpiration(rows[0]);
       return next();
     } catch (error) {
-      if (error instanceof jwt.JsonWebTokenError || error.message === 'Invalid subject') {
+      if (error instanceof jwt.JsonWebTokenError || error.message === 'Invalid subject' || error.message === 'Invalid session version') {
         return res.status(401).json({ error: 'Please log in again.' });
       }
       return res.status(503).json({ error: 'Authentication is temporarily unavailable.' });
     }
   }
 
-  router.post('/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false,
+  router.post('/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, skipSuccessfulRequests: true, standardHeaders: 'draft-8', legacyHeaders: false,
     message: { error: 'Too many login attempts. Please try again in 15 minutes.' } }), async (req, res) => {
     const { email, password } = req.body || {};
     if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || email.length > 254 || !password || password.length > 1024) {
       return res.status(400).json({ error: 'Enter your email and password.' });
     }
     try {
-      const { rows } = await pool.query(`SELECT ${USER_FIELDS}, password_hash FROM users WHERE email = $1`, [email.trim().toLowerCase()]);
+      const { rows } = await pool.query(`SELECT ${sessionFields}, password_hash FROM users WHERE email = $1`, [email.trim().toLowerCase()]);
       const row = rows[0];
       const matches = await verifyPassword(password, row?.password_hash || DUMMY_HASH);
       if (!row || row.access_role === 'guest' || !matches) return res.status(401).json({ error: 'Email or password is incorrect.' });
       await persistExpiration(row);
       issueSession(res, row);
-      return res.json({ user: publicUser(row) });
+      return res.json({ user: sessionUser(row) });
     } catch {
       return res.status(503).json({ error: 'Unable to log in right now. Please try again shortly.' });
     }
@@ -158,9 +179,47 @@ function createAuth(pool, { secret, production = false, trialDays = 14, origins 
   function requireVerified(req,res,next) {
     return req.user?.emailVerified ? next() : res.status(403).json({error:'Verify your email first.'});
   }
+  router.post('/onboarding-plan', requireAuth, requireVerified, flowLimit, async (req, res) => {
+    const { role, userId } = req.body || {};
+    if (userId !== req.user.id) return res.status(409).json({ error: 'Your sign-in changed. Reload this page.' });
+    if (!['free', 'trial', 'premium'].includes(role)) return res.status(400).json({ error: 'Choose Free, free trial or Premium.' });
+    if (role === 'premium' && !sandboxPlans) return res.status(403).json({ error: 'Premium checkout is not available. Choose Free or the free trial.' });
+    try {
+      const row = await transaction(pool, async client => {
+        const { rows: [owner] } = await client.query(`SELECT ${sessionFields},
+          EXISTS (SELECT 1 FROM bank_connections b WHERE b.user_id=users.id)
+          OR EXISTS (SELECT 1 FROM monthly_budget_plans p WHERE p.user_id=users.id) AS workspace_started
+          FROM users WHERE id=$1 FOR UPDATE`, [req.user.id]);
+        if (!owner || owner.session_version !== req.sessionVersion || !owner.email_verified_at)
+          throw Object.assign(new Error('Please log in again.'), { status: 401 });
+        if (owner.plan_selected_at && owner.workspace_started)
+          throw Object.assign(new Error('Your workspace is already set up. Change your plan in Settings.'), { status: 409 });
+        if (role === 'trial' && owner.trial_ends_at && new Date(owner.trial_ends_at) <= new Date())
+          throw Object.assign(new Error('Your free trial has already ended. Choose Free or Premium.'), { status: 409 });
+        const { rows: [updated] } = await client.query(`UPDATE users SET
+          access_role=CASE WHEN $2='premium' THEN access_role ELSE $2 END,
+          sandbox_plan_role=CASE WHEN $2='premium' THEN 'premium' ELSE NULL END,
+          trial_ends_at=CASE WHEN $2='trial' AND trial_ends_at IS NULL THEN now()+$3::int*interval '1 day' ELSE trial_ends_at END,
+          plan_selected_at=COALESCE(plan_selected_at,now()) WHERE id=$1 RETURNING ${sessionFields}`,
+          [owner.id, role, trialDays]);
+        return updated;
+      });
+      res.json({ user: sessionUser(row) });
+    } catch (error) { res.status(error.status || 503).json({ error: error.status ? error.message : 'Unable to save your plan choice. Please try again.' }); }
+  });
+  if (sandboxPlans) router.post('/sandbox-plan', requireAuth, requireVerified, async (req, res) => {
+    const { role, userId } = req.body || {};
+    if (userId !== req.user.id) return res.status(409).json({ error: 'Your sign-in changed. Reload Plans.' });
+    if (!['free', 'premium'].includes(role)) return res.status(400).json({ error: 'Choose Free or Premium.' });
+    const { rows: [row] } = await pool.query(`UPDATE users SET sandbox_plan_role=$1
+      WHERE id=$2 AND session_version=$3 AND email_verified_at IS NOT NULL AND access_role <> 'guest'
+      RETURNING ${sessionFields}`, [role, req.user.id, req.sessionVersion]);
+    if (!row) return res.status(401).json({ error: 'Please log in again.' });
+    res.json({ user: sessionUser(row) });
+  });
   router.post('/resend-verification', requireAuth, flowLimit, async (req,res) => {
     if (req.user.emailVerified) return res.sendStatus(204);
-    if (!await deliver(req.user,'verify')) return res.status(503).json({error:'Unable to send verification email. Try again later.'});
+    if (!await deliver(req.user,'verify',req.get('Origin'))) return res.status(503).json({error:'Unable to send verification email. Try again later.'});
     res.sendStatus(204);
   });
   router.post('/verify-email', flowLimit, async (req,res) => {
@@ -170,19 +229,36 @@ function createAuth(pool, { secret, production = false, trialDays = 14, origins 
   router.post('/forgot-password', flowLimit, async (req,res) => {
     const email = req.body?.email;
     if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return res.status(400).json({error:'Enter a valid email.'});
+    if (deliveryMode === 'unavailable') return res.status(503).json({error:'Password recovery email is unavailable on this server.'});
     const { rows:[row] } = await pool.query("SELECT id,email FROM users WHERE email=$1 AND access_role<>'guest'",[email.trim().toLowerCase()]);
-    if (row) await deliver(row,'reset');
-    res.status(202).json({message:'If an account exists, a reset link will be sent.'});
+    if (row) await deliver(row,'reset',req.get('Origin'));
+    res.status(202).json({message: deliveryMode === 'development'
+      ? 'Local testing: if an account exists, its reset link appears in the backend logs. This server does not send inbox email.'
+      : 'If an account exists, check your inbox for a one-time reset link.'});
   });
   router.post('/reset-password', flowLimit, async (req,res) => {
     const { token: raw, password, confirmPassword } = req.body || {};
     if (!validPassword(password) || password !== confirmPassword) return res.status(400).json({error:'Use 7–128 characters, a special character, and matching passwords.'});
-    if (!await consume(pool,raw,'reset',await hashPassword(password))) return res.status(400).json({error:'Invalid or expired reset link.'});
+    const updated = await consume(pool,raw,'reset',await hashPassword(password));
+    if (!updated) return res.status(400).json({error:'Invalid or expired reset link.'});
+    await passwordChangeNotice(mailer, updated.email);
     res.clearCookie(COOKIE,cookieOptions); res.sendStatus(204);
   });
   const oauthCookie = 'finclear_google_state';
   const oauthOptions = {httpOnly:true, secure:production, sameSite:'lax', path:'/api/auth/google/callback'};
-  router.post('/google/start', flowLimit, (req,res) => {
+  // Each Google attempt makes two requests. Keep each stage independent of account recovery.
+  const googleStartLimit = rateLimit({
+    ...flowLimitOptions, limit: googleSignInLimit,
+    message: { error: 'Too many Google sign-in attempts. Please try again in 15 minutes.' },
+  });
+  const googleCallbackLimit = rateLimit({
+    ...flowLimitOptions, limit: googleSignInLimit,
+    handler: (_req, res) => {
+      res.clearCookie(oauthCookie, oauthOptions);
+      res.redirect(303, `${origin}/#google-rate-limited`);
+    },
+  });
+  router.post('/google/start', googleStartLimit, (req,res) => {
     if (!google?.clientId || !google?.clientSecret || !google?.redirectUri) return res.status(503).json({error:'Google authentication is not configured.'});
     const mode = req.body?.mode;
     if (!['login','signup'].includes(mode) || (mode==='signup' && req.body?.acceptedTerms!==true)) return res.status(400).json({error:'Accept the terms before signing up.'});
@@ -193,7 +269,7 @@ function createAuth(pool, { secret, production = false, trialDays = 14, origins 
     url.search=new URLSearchParams({client_id:google.clientId,redirect_uri:google.redirectUri,response_type:'code',scope:'openid email profile',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',prompt:'select_account'}).toString();
     res.json({url:url.href});
   });
-  router.get('/google/callback', flowLimit, async (req,res) => {
+  router.get('/google/callback', googleCallbackLimit, async (req,res) => {
     const cookie=(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith(oauthCookie+'='));
     res.clearCookie(oauthCookie,oauthOptions);
     const fail=()=>res.redirect(303,`${origin}/#google-error`);
@@ -236,7 +312,7 @@ function createAuth(pool, { secret, production = false, trialDays = 14, origins 
           };
         }
         const {rows:[created]}=await client.query(`INSERT INTO users(first_name,last_name,email,password_hash,access_role,trial_ends_at,email_verified_at,google_subject)
-          VALUES($1,$2,$3,$4,'trial',now()+$5::int*interval '1 day',now(),$6) RETURNING ${USER_FIELDS}`,[String(profile.given_name||'Google User').slice(0,100).trim()||'Google User',String(profile.family_name||'').slice(0,100),email,await hashPassword(token()),trialDays,profile.sub]);
+          VALUES($1,$2,$3,$4,'free',NULL,now(),$5) RETURNING ${USER_FIELDS}`,[String(profile.given_name||'Google User').slice(0,100).trim()||'Google User',String(profile.family_name||'').slice(0,100),email,await hashPassword(token()),profile.sub]);
         await client.query('INSERT INTO user_settings(user_id) VALUES($1)',[created.id]);
         await client.query("INSERT INTO notification_preferences(user_id,event_type) SELECT $1,unnest(ARRAY['budget_warning','budget_exceeded','goal_progress','bank_connection','weekly_summary','trial_expiring'])",[created.id]);
         await client.query('INSERT INTO user_registration_consents(user_id,policy_version) VALUES($1,$2)',[created.id,SIGNUP_POLICY_VERSION]);
@@ -269,8 +345,9 @@ function createAuth(pool, { secret, production = false, trialDays = 14, origins 
     }
   });
   router.get('/me', requireAuth, (req, res) => res.json({ user: req.user }));
-  router.post('/logout', (req, res) => { res.clearCookie(COOKIE, cookieOptions); res.sendStatus(204); });
-  return { router, requireAuth, requireVerified, requirePermission };
+  function clearSession(res) { res.clearCookie(COOKIE, cookieOptions); }
+  router.post('/logout', (req, res) => { clearSession(res); res.sendStatus(204); });
+  return { router, requireAuth, requireVerified, requirePermission, clearSession, issueSession };
 }
 
-module.exports = { createAuth, getJwtSecret, verifyPassword, hashPassword };
+module.exports = { createAuth, getJwtSecret, verifyPassword, hashPassword, validNewPassword };

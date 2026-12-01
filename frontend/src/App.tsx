@@ -1,13 +1,18 @@
-import { useEffect, useState } from "react";
+import { requestError } from './requestError';
+import { useEffect, useRef, useState } from "react";
 import "@fontsource-variable/inter";
+import "./ButtonFeedback.css";
+import "./PageTransitions.css";
 import Accounts from "./Accounts";
 import Budgets from "./Budgets";
-import BusinessReports from "./BusinessReports";
+import Reports from "./Reports";
+import { useBudgetPlan } from "./useBudgetPlan";
 import WorkspaceOverview from "./WorkspaceOverview";
 import { useSavedAccounts } from "./useSavedAccounts";
 import AuthGate from "./AuthGate";
-import type { AuthUser } from "./auth";
-import SavingsGoals from "./SavingsGoals";
+import { authRequest, readUser, type AuthUser } from "./auth";
+import Plans from "./Plans";
+import { describePlan } from "./planPresentation";
 import Settings from "./Settings";
 import Transactions from "./Transactions";
 import logo from "./assets/auth/finclear-logo.png";
@@ -27,14 +32,14 @@ const labels = {
   budgets: "Budget",
   transactions: "Activity",
   accounts: "Accounts",
-  reports: "Business reports",
+  reports: "Reports",
   settings: "Settings",
-  savings: "Savings Goals",
+  plans: "Plans & billing",
 } as const;
 
 type Page = keyof typeof labels;
-type NavigationPage = Exclude<Page, "savings">;
-type Panel = "search" | "notifications" | "profile" | "subscription" | "help";
+type NavigationPage = Exclude<Page, "plans">;
+type Panel = "search" | "notifications" | "profile" | "help";
 type Theme = "dark" | "light" | "system";
 
 const icons: Record<NavigationPage, string> = {
@@ -46,12 +51,16 @@ const icons: Record<NavigationPage, string> = {
   settings: settingsIcon,
 };
 
+function NavigationIcon({ page }: { page: NavigationPage }) {
+  return <span aria-hidden="true" className="fc-nav-glyph" style={{ maskImage: `url("${icons[page]}")` }} />;
+}
+
 const desktopPages: NavigationPage[] = [
   "dashboard", "budgets", "transactions", "accounts", "reports",
 ];
 
 const mobilePages: NavigationPage[] = [
-  "dashboard", "budgets", "transactions", "accounts", "settings",
+  "dashboard", "budgets", "transactions", "accounts", "reports", "settings",
 ];
 
 const defaultSettingsSection = "Profile & Account";
@@ -125,6 +134,11 @@ const styles = `
     --fc-mobile-active-text: #217a43;
   }
 
+  .fc-shell [role="alert"],
+  .fc-shell [role="alert"] :is(p, h1, h2, h3, h4, li) {
+    color: var(--fc-error);
+  }
+
   .fc-shell[data-theme="light"] :is(.fc-sidebar, .fc-topbar, .fc-nav-mobile) .fc-icon {
     filter: brightness(0.52);
   }
@@ -140,9 +154,11 @@ const styles = `
     height: 100vh;
     height: 100dvh;
     padding: 32px 16px 20px;
+    overflow-x: hidden;
     overflow-y: auto;
     border-right: 1px solid var(--fc-border);
     background: var(--fc-sidebar);
+    transition: flex-basis 260ms ease, padding-inline 260ms ease;
   }
 
   .fc-brand-row, .fc-brand {
@@ -151,17 +167,30 @@ const styles = `
     gap: 8px;
   }
 
-  .fc-brand-row { flex: 0 0 40px; }
+  .fc-brand-row { flex: 0 0 40px; transition: gap 260ms ease; }
 
   .fc-brand {
     flex: 1;
     min-width: 0;
     font-size: 23px;
     line-height: 1.45;
+    max-width: 160px;
+    overflow: hidden;
+    white-space: nowrap;
+    transition: max-width 260ms ease, opacity 160ms ease;
   }
 
   .fc-brand img { width: 28px; height: 32px; object-fit: contain; }
   .fc-icon { display: block; flex-shrink: 0; }
+  .fc-nav-glyph {
+    display: block;
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    background-color: currentColor;
+    mask: center / contain no-repeat;
+    forced-color-adjust: preserve-parent-color;
+  }
   .fc-navigation { display: grid; gap: 6px; }
   .fc-nav-mobile { display: none; }
 
@@ -205,7 +234,20 @@ const styles = `
     background: transparent;
     color: var(--fc-muted);
     text-align: left;
+    transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, gap 260ms ease, padding-inline 260ms ease;
   }
+
+  .fc-sidebar .fc-long-label {
+    min-width: 0;
+    max-width: 192px;
+    overflow: hidden;
+    opacity: 1;
+    transition: max-width 260ms ease, opacity 160ms ease;
+  }
+
+  .fc-sidebar .fc-nav-button .fc-long-label { white-space: nowrap; }
+
+  .fc-collapse-icon { transition: transform 260ms ease; }
 
   .fc-shell .fc-nav-button[aria-current="page"] {
     background: var(--fc-selected);
@@ -213,7 +255,25 @@ const styles = `
     font-weight: 600;
   }
 
-  .fc-shell .fc-control:hover { border-color: var(--fc-accent); }
+  .fc-shell :is(.fc-settings-button, .fc-profile-button) {
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .fc-shell .fc-nav-button:not([aria-current="page"]):hover {
+      background-color: var(--fc-subtle);
+      color: var(--fc-text);
+      border-color: transparent;
+    }
+    .fc-shell .fc-profile-row :is(.fc-settings-button, .fc-profile-button):hover {
+      background-color: var(--fc-subtle);
+      border-color: transparent;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fc-shell :is(.fc-nav-button, .fc-sidebar, .fc-brand-row, .fc-brand, .fc-long-label, .fc-collapse-icon, .fc-settings-button, .fc-profile-button) { transition: none; }
+  }
 
   .fc-shell .fc-control:focus-visible,
   .fc-shell input:focus-visible,
@@ -287,10 +347,10 @@ const styles = `
   }
 
   .fc-collapsed .fc-sidebar { flex-basis: 72px; padding-inline: 8px; }
-  .fc-collapsed .fc-brand-row { justify-content: center; }
+  .fc-collapsed .fc-brand-row { justify-content: center; gap: 0; }
 
   .fc-collapsed .fc-brand,
-  .fc-collapsed .fc-sidebar .fc-long-label { display: none; }
+  .fc-collapsed .fc-sidebar .fc-long-label { max-width: 0; opacity: 0; pointer-events: none; }
 
   .fc-collapsed .fc-collapse-icon { transform: rotate(180deg); }
   .fc-short-label { display: none; }
@@ -299,6 +359,7 @@ const styles = `
   .fc-collapsed .fc-sidebar .fc-nav-button,
   .fc-collapsed .fc-profile-button {
     justify-content: center;
+    gap: 0;
     padding-inline: 4px;
   }
 
@@ -306,8 +367,11 @@ const styles = `
 
   .fc-collapsed .fc-sidebar .fc-plan-link {
     justify-content: center;
+    gap: 0;
     padding-inline: 4px;
   }
+
+  .fc-collapsed .fc-plan-link .fc-long-label { max-height: 0; padding-block: 0; }
 
   .fc-main { flex: 1; min-width: 0; }
 
@@ -350,6 +414,7 @@ const styles = `
   .fc-panel h2, .fc-panel p { margin: 0; }
   .fc-panel p { color: var(--fc-muted); }
   .fc-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .fc-topbar .fc-mobile-help { display: none; }
 
   .fc-panel input {
     box-sizing: border-box;
@@ -364,6 +429,7 @@ const styles = `
 
   @media (max-width: 700px) {
     .fc-shell { display: block; }
+    .fc-topbar .fc-mobile-help { display: inline-flex; }
     .fc-sidebar { display: none; }
     .fc-main { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
     .fc-topbar { min-height: 64px; padding: 8px 16px; }
@@ -381,7 +447,7 @@ const styles = `
       bottom: 0;
       left: 0;
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 0;
       padding: 12px 0 calc(12px + env(safe-area-inset-bottom));
       background: var(--fc-surface);
@@ -403,22 +469,34 @@ const styles = `
       background: var(--fc-mobile-active-background);
       color: var(--fc-mobile-active-text);
     }
+
   }
 `;
 
-function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<void> }) {
-  const viewer = { firstName: user.firstName, role: user.role, trialEndsAt: user.trialEndsAt?.slice(0, 10) ?? null };
-  const trialEnd = viewer.role === "trial" && viewer.trialEndsAt ? new Intl.DateTimeFormat("en-CA", {
-    month: "short", day: "numeric", timeZone: "UTC",
-  }).format(new Date(`${viewer.trialEndsAt}T00:00:00Z`)) : null;
+function Workspace({ user, logout, onAccountDeleted, onSessionEnded, onPasswordChanged }: {
+  user: AuthUser; logout: () => Promise<void>; onAccountDeleted: (message: string) => void;
+  onSessionEnded: (message: string) => void; onPasswordChanged: () => void;
+}) {
+  const [planSnapshot, setPlanSnapshot] = useState<{ source: AuthUser; account: AuthUser } | null>(null);
+  const planAccount = planSnapshot?.source === user ? planSnapshot.account : user;
+  const [planRefreshing, setPlanRefreshing] = useState(false);
+  const [planError, setPlanError] = useState("");
+  const planStatus = describePlan(planAccount);
+  const viewer = { firstName: user.firstName, role: planAccount.role, trialEndsAt: planAccount.trialEndsAt?.slice(0, 10) ?? null };
   const [page, setPage] = useState<Page>("dashboard");
+  const [plansOrigin, setPlansOrigin] = useState<Exclude<Page, "plans">>("settings");
   const [createBudgetOnOpen, setCreateBudgetOnOpen] = useState(false);
-  const [budgetEditorMode, setBudgetEditorMode] = useState<"create" | "edit" | "replace" | null>(null);
+  const [budgetEditorMode, setBudgetEditorMode] = useState<"create" | "edit" | "schedule" | null>(null);
   const [connectAccountOnOpen, setConnectAccountOnOpen] = useState(false);
   const savedAccounts = useSavedAccounts();
+  const savedBudget = useBudgetPlan(user.id, page === "dashboard" || page === "budgets");
   const [settingsSection, setSettingsSection] = useState(defaultSettingsSection);
   const [collapsed, setCollapsed] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const helpHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (panel === "help") helpHeading.current?.focus();
+  }, [panel]);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [systemDark, setSystemDark] = useState(
@@ -448,6 +526,7 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
   }, []);
 
   function navigate(next: Page) {
+    if (next === "plans" && page !== "plans") setPlansOrigin(page);
     setCreateBudgetOnOpen(false);
     setBudgetEditorMode(null);
     setConnectAccountOnOpen(false);
@@ -461,6 +540,24 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
     window.scrollTo({ top: 0 });
   }
 
+  async function refreshPlan() {
+    if (planRefreshing) return;
+    setPlanRefreshing(true);
+    setPlanError("");
+    try {
+      const current = await readUser(await authRequest("me", undefined, "Unable to refresh your plan status."));
+      if (current.id !== user.id) throw new Error("Your signed-in account changed. Reload FinClear before continuing.");
+      setPlanSnapshot({ source: user, account: current });
+    } catch (cause) {
+      setPlanError(requestError(cause, 'Unable to refresh your plan status.'));
+    } finally { setPlanRefreshing(false); }
+  }
+
+  function openSubscription() {
+    navigate("settings");
+    setSettingsSection("Subscription");
+  }
+
   function togglePanel(next: Panel) {
     setQuery("");
     setPanel((current) => (current === next ? null : next));
@@ -472,7 +569,7 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
   );
 
   const activeMobilePage =
-    page === "reports" || page === "savings" ? "settings" : page;
+    page === "plans" ? "settings" : page;
   const workspace =
     page === "reports" ? `${viewer.firstName}’s workspace` : "Personal workspace";
   const collapseLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
@@ -516,7 +613,7 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
               title={labels[item]}
               onClick={() => navigate(item)}
             >
-              <img className="fc-icon" src={icons[item]} alt="" />
+              <NavigationIcon page={item} />
               <span className="fc-long-label">{labels[item]}</span>
             </button>
           ))}
@@ -527,11 +624,11 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
             type="button"
             className="fc-control fc-plan-link"
             aria-label="Subscription"
-            aria-expanded={panel === "subscription"}
-            onClick={() => togglePanel("subscription")}
+            aria-current={page === "plans" ? "page" : undefined}
+            onClick={() => navigate("plans")}
           >
-            <span className="fc-long-label fc-plan-badge">{viewer.role === "trial" ? "FREE TRIAL" : viewer.role.toUpperCase()}</span>
-            <span className="fc-long-label fc-plan-description">{trialEnd ? `Your trial ends ${trialEnd}.` : "Manage your FinClear plan."}</span>
+            <span className="fc-long-label fc-plan-badge">{planStatus.badge}</span>
+            <span className="fc-long-label fc-plan-description">{planStatus.sidebar}</span>
             <small className="fc-long-label fc-plan-action">View plans →</small>
             <span className="fc-short-label" aria-hidden="true">Plan</span>
           </button>
@@ -562,7 +659,7 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
 
             <button
               type="button"
-              className="fc-control fc-icon-button"
+              className="fc-control fc-icon-button fc-settings-button"
               aria-label="Settings"
               title="Settings"
               aria-current={page === "settings" ? "page" : undefined}
@@ -574,7 +671,7 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
         </div>
       </aside>
 
-      <main className="fc-main">
+      <main className={page === "transactions" ? "fc-main fc-main-activity" : "fc-main"}>
         <header className="fc-topbar">
           <nav className="fc-breadcrumb" aria-label="Breadcrumb">
             <span className="fc-desktop-crumb">{workspace}</span>
@@ -593,7 +690,7 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
 
             {page === "budgets" && budgetEditorMode && <>
               <span className="fc-desktop-crumb" aria-hidden="true">/</span>
-              <span className="fc-desktop-crumb">{budgetEditorMode === "edit" ? "Edit plan" : budgetEditorMode === "replace" ? "Replace plan" : "Create plan"}</span>
+              <span className="fc-desktop-crumb">{budgetEditorMode === "edit" ? "Edit plan" : budgetEditorMode === "schedule" ? "Schedule plan" : "Create plan"}</span>
             </>}
 
             <strong className="fc-mobile-crumb" aria-current="page">
@@ -602,8 +699,12 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
           </nav>
 
           <div className="fc-topbar-tools">
-            <span>{page === "accounts" ? "Balances shown in account currency" : "All amounts in CAD"}</span>
+            <span>{page === "dashboard" ? "Account amounts shown in their currency" : page === "accounts" ? "Balances shown in account currency" : page === "reports" ? "Amounts shown in report currency" : "All amounts in CAD"}</span>
 
+            <button type="button" className="fc-control fc-icon-button fc-mobile-help" aria-label="Help and support"
+              aria-expanded={panel === "help"} onClick={() => togglePanel("help")}>
+              <img className="fc-icon" src={helpIcon} alt="" />
+            </button>
             <button
               type="button"
               className="fc-control fc-icon-button"
@@ -676,9 +777,6 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
                   <button type="button" className="fc-control" onClick={() => navigate("settings")}>
                     Settings
                   </button>
-                  <button type="button" className="fc-control" onClick={() => navigate("savings")}>
-                    Savings Goals
-                  </button>
                   <button type="button" className="fc-control" onClick={() => void signOut()} disabled={loggingOut}>
                     {loggingOut ? "Logging out…" : "Log out"}
                   </button>
@@ -687,25 +785,32 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
               </>
             )}
 
-            {panel === "subscription" && (
-              <>
-                <h2>Subscription</h2>
-                <p>Plan information will appear when subscription data is connected.</p>
-              </>
-            )}
-
             {panel === "help" && (
               <>
-                <h2>Help &amp; support</h2>
-                <p>The help centre is pending.</p>
+                <h2 tabIndex={-1} ref={helpHeading}>Help &amp; support</h2>
+                <p>To save a budget, assign your entire spending limit. If you increase one category, reduce another by the same amount.</p>
+                <div className="fc-panel-actions">
+                  <button type="button" className="fc-control" onClick={() => navigate("budgets")}>Open Budget</button>
+                  <button type="button" className="fc-control" onClick={() => navigate("accounts")}>Manage bank accounts</button>
+                  <button type="button" className="fc-control" onClick={() => navigate("transactions")}>Review transactions</button>
+                </div>
+                <p>For a forgotten password, use Forgot password on the login screen. To change a password you know, open Security in Settings.</p>
+                <div className="fc-panel-actions">
+                  <button type="button" className="fc-control" onClick={() => navigate("settings")}>Open Settings</button>
+                  <button type="button" className="fc-control" onClick={() => navigate("plans")}>View plan access</button>
+                </div>
               </>
             )}
           </section>
         )}
 
+        <div className="fc-page-transition" key={page} data-page={page}>
         {page === "dashboard" && (
           <WorkspaceOverview
-            userId={user.id}
+            user={planAccount}
+            onViewActivity={() => navigate("transactions")}
+            onViewPlans={() => navigate("plans")}
+            savedBudget={savedBudget}
             accounts={savedAccounts}
             onCreateBudget={() => { navigate("budgets"); setCreateBudgetOnOpen(true); }}
             onReviewBudget={() => navigate("budgets")}
@@ -713,14 +818,25 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
             onViewAccounts={() => navigate("accounts")}
           />
         )}
-        {page === "budgets" && <Budgets onEditorModeChange={setBudgetEditorMode} userId={user.id} initialCreate={createBudgetOnOpen} onConnectAccount={() => navigate("accounts")} />}
+        {page === "budgets" && <Budgets userId={user.id} canDownloadReports={planAccount.permissions.monthlyReports} onViewPlans={() => navigate("plans")} savedBudget={savedBudget} savedAccounts={savedAccounts} onEditorModeChange={setBudgetEditorMode} initialCreate={createBudgetOnOpen} onConnectAccount={() => navigate("accounts")} />}
         {page === "transactions" && <Transactions userId={user.id} hasLinkedAccounts={savedAccounts.accounts.length > 0} onViewAccounts={() => navigate("accounts")} />}
         {page === "accounts" && <Accounts connectOnOpen={connectAccountOnOpen} />}
-        {page === "reports" && <BusinessReports onViewBudget={() => navigate("budgets")} onViewAccounts={() => navigate("accounts")} hasLinkedAccounts={savedAccounts.accounts.length > 0} />}
-        {page === "savings" && <SavingsGoals />}
+        {page === "reports" && <Reports userId={user.id} canAccessReports={planAccount.permissions.monthlyReports} onViewPlans={() => navigate("plans")} onViewBudget={() => navigate("budgets")} onViewAccounts={() => navigate("accounts")} />}
+        {page === "plans" && <Plans account={planAccount} onChangePlan={async role => {
+          const updated = await readUser(await authRequest("sandbox-plan", { userId: user.id, role }));
+          setPlanSnapshot({ source: user, account: updated });
+        }} refreshing={planRefreshing} refreshError={planError} onRefresh={() => void refreshPlan()}
+          backLabel={`Back to ${labels[plansOrigin]}`}
+          onBack={() => plansOrigin === "settings" ? openSubscription() : navigate(plansOrigin)}
+          onContinue={() => plansOrigin === "settings" ? openSubscription() : navigate(plansOrigin)} />}
         {page === "settings" && (
           <Settings
-            user={user}
+            user={planAccount}
+            onAccountDeleted={onAccountDeleted}
+            onSessionEnded={onSessionEnded}
+            onPasswordChanged={onPasswordChanged}
+            initialSection={settingsSection === "Subscription" ? "subscription" : "profile"}
+            onViewPlans={() => navigate("plans")}
             onLogout={() => void signOut()}
             loggingOut={loggingOut}
             logoutError={logoutError}
@@ -729,6 +845,7 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
             onThemeChange={setTheme}
           />
         )}
+        </div>
       </main>
 
       <nav className="fc-navigation fc-nav-mobile" aria-label="Mobile navigation">
@@ -740,7 +857,7 @@ function Workspace({ user, logout }: { user: AuthUser; logout: () => Promise<voi
             aria-current={activeMobilePage === item ? "page" : undefined}
             onClick={() => navigate(item)}
           >
-            <img className="fc-icon" src={icons[item]} alt="" />
+            <NavigationIcon page={item} />
             {item === "dashboard" ? "Home" : labels[item]}
           </button>
         ))}

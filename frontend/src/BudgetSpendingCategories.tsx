@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { BudgetCategory } from './budgetState';
 import { categorySpending, remainingTone, type BudgetSpendingEntry } from './budgetSpendingData';
 import homeIcon from './assets/budget/category-home.svg';
@@ -8,7 +8,6 @@ import shoppingIcon from './assets/budget/category-shopping.svg';
 import subscriptionsIcon from './assets/budget/category-subscriptions.svg';
 import budgetIcon from './assets/navigation/budget.svg';
 import downIcon from './assets/budget/chevron-down.svg';
-import upIcon from './assets/budget/chevron-up.svg';
 import './BudgetSpendingCategories.css';
 
 const currency = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' });
@@ -18,6 +17,12 @@ const icons: Record<string, string> = {
   'home & bills': homeIcon, 'food & drink': foodIcon, groceries: foodIcon,
   transportation: transportIcon, shopping: shoppingIcon, subscriptions: subscriptionsIcon,
 };
+
+function Collapse({ open, id, children }: { open: boolean; id: string; children: ReactNode }) {
+  return <div className="budget-category-collapse" data-open={open} id={id} aria-hidden={!open} inert={!open}>
+    <div className="budget-category-collapse-content">{children}</div>
+  </div>;
+}
 
 function Remaining({ allocated, spent, showLabel = false }: { allocated: number | null; spent: number; showLabel?: boolean }) {
   if (allocated === null) return <span className="budget-remaining-neutral" aria-label="No subcategory allocation">—</span>;
@@ -52,9 +57,9 @@ function Category({ category, entries, accounts }: { category: BudgetCategory; e
           <Remaining allocated={category.allocation} spent={spent} showLabel />
         </span>
         <span className="budget-category-progress" aria-hidden="true"><span className={`budget-category-fill budget-category-fill-${tone}`} style={{ width: `${percent}%` }} /></span></span>
-      <img className="budget-category-chevron" src={open ? upIcon : downIcon} alt="" />
+      <img className="budget-category-chevron" src={downIcon} alt="" />
     </button>
-    {open && <div className="budget-category-breakdown" id={detailsId}>
+    <Collapse open={open} id={detailsId}><div className="budget-category-breakdown">
       <div className="budget-category-table-scroll" tabIndex={0} role="region" aria-label={`${category.name} subcategory breakdown`}>
         <table className="budget-category-table">
           <caption className="budget-category-sr-only">{category.name}: budgeted limits, actual expenses and remaining amounts in CAD.</caption>
@@ -66,24 +71,24 @@ function Category({ category, entries, accounts }: { category: BudgetCategory; e
               const expanded = expandedExpenses.includes(row.name);
               const rowId = `${detailsId}-expense-${index}`;
               return <Fragment key={row.name}>
-                <tr><th scope="row"><button type="button" className="budget-expense-toggle" aria-expanded={expanded} aria-controls={rowId} onClick={() => setExpandedExpenses(current => expanded ? current.filter(name => name !== row.name) : [...current, row.name])}><span>{row.name}</span><img src={expanded ? upIcon : downIcon} alt="" /></button></th><td>{row.allocated === null ? '—' : money(row.allocated)}</td><td className="budget-category-actual">{money(row.spent)}</td><td><Remaining allocated={row.allocated} spent={row.spent} /></td></tr>
-                {expanded && <tr className="budget-expense-detail"><td colSpan={4}><div className="budget-expense-transactions" id={rowId}>
+                <tr><th scope="row"><button type="button" className="budget-expense-toggle" aria-expanded={expanded} aria-controls={rowId} onClick={() => setExpandedExpenses(current => expanded ? current.filter(name => name !== row.name) : [...current, row.name])}><span>{row.name}</span><img src={downIcon} alt="" /></button></th><td>{row.allocated === null ? '—' : money(row.allocated)}</td><td className="budget-category-actual">{money(row.spent)}</td><td><Remaining allocated={row.allocated} spent={row.spent} /></td></tr>
+                <tr className="budget-expense-detail"><td colSpan={4}><Collapse open={expanded} id={rowId}><div className="budget-expense-detail-body"><div className="budget-expense-transactions">
                   <p className="budget-expense-caption">Transactions for {row.name}</p>
                   {row.transactions.length === 0 ? <p className="budget-category-empty">No matching transactions this cycle.</p> : <ul>{row.transactions.map(entry => <li key={entry.id}><div><strong>{entry.merchant}</strong><small>{dateFormat.format(new Date(`${entry.date}T00:00:00Z`))}{accounts.find(account => account.id === entry.accountId)?.name && ` · ${accounts.find(account => account.id === entry.accountId)?.name}`}</small></div><span>{entry.amount < 0 ? '+' : '−'}{money(Math.abs(entry.amount))}</span></li>)}</ul>}
-                </div></td></tr>}
+                </div></div></Collapse></td></tr>
               </Fragment>;
             })}
           </tbody>
           <tfoot><tr><th scope="row">Category total</th><td>{money(category.allocation)}</td><td className="budget-category-actual">{money(spent)}</td><td><Remaining allocated={category.allocation} spent={spent} /></td></tr></tfoot>
         </table>
       </div>
-    </div>}
+    </div></Collapse>
   </article>;
 }
 
-export default function BudgetSpendingCategories({ categories, entries, accounts }: { categories: BudgetCategory[]; entries: BudgetSpendingEntry[]; accounts: { id: string; name: string }[] }) {
+export default function BudgetSpendingCategories({ categories, entries, accounts, orderControl }: { orderControl?: ReactNode; categories: BudgetCategory[]; entries: BudgetSpendingEntry[]; accounts: { id: string; name: string }[] }) {
   return <section className="budget-panel budget-category-panel" aria-labelledby="budget-category-panel-title">
-    <header className="budget-category-panel-heading"><h3 id="budget-category-panel-title">Spending by category</h3><span>Your categories</span></header>
+    <header className="budget-category-panel-heading"><h3 id="budget-category-panel-title">Spending by category</h3>{orderControl || <span>Your categories</span>}</header>
     {categories.length === 0 ? <p className="budget-category-panel-empty">No categories assigned. Open Edit plan to add one.</p> : categories.map(category => <Category key={category.id} category={category} entries={entries} accounts={accounts} />)}
   </section>;
 }

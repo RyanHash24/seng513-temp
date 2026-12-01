@@ -33,3 +33,9 @@ export function categorySpending(category: BudgetCategory, entries: BudgetSpendi
     }),
   };
 }
+
+export function groupSpending(entries: BudgetSpendingEntry[]) {
+  const groups = new Map<string, number>();
+  for (const entry of entries) groups.set(entry.name, (groups.get(entry.name) ?? 0) + entry.amount);
+  return [...groups].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+}

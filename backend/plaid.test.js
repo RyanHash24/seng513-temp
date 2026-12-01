@@ -31,8 +31,10 @@ async function fixture(t, options = {}) {
     queries.push({ sql, params });
     if (sql.includes('SELECT access_role, trial_ends_at')) return { rows: [{ access_role: options.accessRole || 'premium',
       email_verified_at: options.emailVerified === false ? null : new Date() }] };
-    if (sql.includes('SELECT count(*) FROM bank_connections')) return { rows: [{ count: options.bankConnectionCount || 0 }] };
-    if (sql.includes('FROM users')) return { rows: [{ id: params[0], access_role: 'premium' }] };
+    if (sql.includes('SELECT count(*) FROM accounts')) return { rows: [{ count: options.bankAccountCount || 0 }] };
+    if (sql.includes('SELECT provider_account_id FROM accounts')) return { rows: [{ provider_account_id: 'account-test' }] };
+    if (sql.includes('FROM users')) return { rows: [{ id: params[0], access_role: options.accessRole || 'premium',
+      email_verified_at: options.emailVerified === false ? null : new Date() }] };
     if (sql.includes('INSERT INTO plaid_link_sessions')) {
       sessions.set(params[0], { id: params[0], user_id: params[1], mode: params[2], connection_id: params[3], encrypted_link_token: params[4], expires_at: params[5], plaid_environment: params[6], requested_product: params[7] });
     }
@@ -64,11 +66,13 @@ async function fixture(t, options = {}) {
     if (url.endsWith('/link/token/create')) data = { link_token: `link-${responseEnvironment}-test`, expiration: new Date(Date.now()+600000).toISOString() };
     if (url.endsWith('/item/get')) data = { item: { item_id: 'item-test', institution_id: 'test-bank', consented_products: options.investmentConsent === false ? ['transactions'] : ['transactions', 'investments'], error: options.loginRequired ? { error_code: 'ITEM_LOGIN_REQUIRED' } : null } };
     if (url.endsWith('/link/token/get')) {
-      const result = { public_token: `public-${responseEnvironment}-test`, institution: { institution_id: 'test-bank', name: 'Test Bank' }, accounts: [{ id: 'account-test' }] };
+      const result = { public_token: `public-${responseEnvironment}-test`, institution: { institution_id: 'test-bank', name: 'Test Bank' }, accounts: (options.accountIds || ['account-test']).map(id => ({ id })) };
       data = { link_sessions: options.noResult ? [] : [options.legacy ? { on_success: { public_token: result.public_token, metadata: { institution: result.institution, accounts: result.accounts } } } : { results: { item_add_results: [result] } }] };
     }
     if (url.endsWith('/item/public_token/exchange')) data = { access_token: `access-${responseEnvironment}-private`, item_id: 'item-test' };
-    if (url.endsWith('/accounts/get')) data = { accounts: [{ account_id: 'account-test', name: 'Test chequing', type: 'depository', subtype: 'checking', mask: '1234', balances: { iso_currency_code: 'CAD', current: 100, available: 90 } }], item: { institution_id: 'test-bank' } };
+    if (url.endsWith('/accounts/get')) data = { accounts: (options.accountIds || ['account-test'])
+      .filter(id => options.ignoreSelection || !body.options?.account_ids || body.options.account_ids.includes(id))
+      .map(id => ({ account_id: id, name: 'Test chequing', type: 'depository', subtype: 'checking', mask: '1234', balances: { iso_currency_code: 'CAD', current: 100, available: 90 } })), item: { institution_id: 'test-bank' } };
     if (url.endsWith('/institutions/get_by_id')) data = { institution: { name: 'Test Bank', products: options.noInvestments ? ['transactions'] : ['transactions', 'investments'] } };
     return { ok: true, json: async () => data };
   };
@@ -133,12 +137,35 @@ test('exchange saves selected accounts for the authenticated owner and encrypts 
   assert.equal(queries.some(q => q.sql === 'COMMIT'), true);
 });
 
-test("new bank connections enforce the authenticated user's plan quota", async t => {
-  const { exchange, calls, queries } = await fixture(t, { accessRole: 'free', bankConnectionCount: 1 });
+test("new imports enforce the authenticated user's bank account quota", async t => {
+  const { exchange, calls, queries } = await fixture(t, { accessRole: 'free', bankAccountCount: 1 });
   assert.equal((await exchange()).status, 403);
   assert.equal(calls.some(call => call.url.endsWith('/item/public_token/exchange')), false);
   assert.equal(queries.some(query => query.sql.includes('INSERT INTO bank_connections')), false);
   assert.equal(queries.some(query => query.sql === 'ROLLBACK'), true);
+});
+
+test('Free imports one chosen account, blocks bulk imports, and Premium can import several', async t => {
+  for (const [accessRole, selected, expected] of [['free', ['account-test'], 201], ['free', ['account-test','second'], 403], ['premium', ['account-test','second'], 201]]) {
+    const f = await fixture(t, { accessRole, accountIds: ['account-test', 'second'] });
+    const { sessionId, maxBankAccounts } = await (await f.request('link-token', {})).json();
+    assert.equal(maxBankAccounts, accessRole === 'free' ? 1 : null);
+    const response = await f.request('exchange', { sessionId, publicToken: 'public-sandbox-test', accountIds: selected });
+    assert.equal(response.status, expected);
+    const writes = f.queries.filter(query => query.sql.includes('INSERT INTO accounts'));
+    assert.deepEqual(writes.map(query => query.params[4]), expected === 201 ? selected : []);
+    if (expected === 403) assert.equal(f.calls.some(call => call.url.endsWith('/item/public_token/exchange')), false);
+  }
+});
+
+test('reconnect retains the selected account and cannot restore unselected accounts on Free', async t => {
+  const f = await fixture(t, { accessRole: 'free', savedBank: true, accountIds: ['account-test','second'] });
+  const { sessionId } = await (await f.request('link-token', { connectionId: connection })).json();
+  assert.equal((await f.request('update', { sessionId, accountIds: ['account-test','second'] })).status, 403);
+  assert.equal((await f.request('update', { sessionId })).status, 200);
+  const read = f.calls.find(call => call.url.endsWith('/accounts/get'));
+  assert.deepEqual(read.body.options.account_ids, ['account-test']);
+  assert.deepEqual(f.queries.filter(query => query.sql.includes('INSERT INTO accounts')).map(query => query.params[4]), ['account-test']);
 });
 
 test('failed account saves roll back and remove the newly exchanged Sandbox Item', async t => {
@@ -266,7 +293,7 @@ test('unsupported investment institutions fail before opening update mode and ke
 
 test('Sandbox is the default and a distinct Sandbox secret takes precedence over the legacy setting', async t => {
   const { request, calls } = await fixture(t, { config: { env: undefined, sandboxSecret: 'sandbox-only-secret', productionSecret: 'production-only-secret' } });
-  assert.deepEqual(await (await request('status')).json(), { environment: 'sandbox', configured: true });
+  assert.deepEqual(await (await request('status')).json(), { environment: 'sandbox', configured: true, maxBankAccounts: null });
   assert.equal((await request('link-token', {})).status, 200);
   assert.equal(calls[0].url, 'https://sandbox.plaid.com/link/token/create');
   assert.equal(calls[0].body.secret, 'sandbox-only-secret');

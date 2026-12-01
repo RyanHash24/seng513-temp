@@ -17,14 +17,13 @@ const sections = {
   ],
 };
 
-export default function AuthPolicy({ policy, onBack }: { policy: 'privacy' | 'terms'; onBack: () => void }) {
+export default function AuthPolicy({ policy, onBack, theme }: { policy: 'privacy' | 'terms'; onBack: () => void; theme?: 'light' | 'dark' }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   const title = policy === 'privacy' ? 'Privacy policy' : 'Terms of Service';
-  return <main className="login-page auth-policy">
+  return <main className="login-page auth-policy" data-theme={theme}>
     <header><button className="login-link" onClick={onBack}>Back</button><span>{title}</span></header>
     <article>
-      <p className="auth-policy-draft">DRAFT · FOR REVIEW BEFORE LAUNCH</p>
       <h1 ref={heading} tabIndex={-1}>{title}</h1>
       <p>Proposed product policy for this prototype. Final wording must match the live service.</p>
       {sections[policy].map(([label, text]) => <section key={label}><h2>{label}</h2><p>{text}</p></section>)}
