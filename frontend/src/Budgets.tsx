@@ -1,3 +1,4 @@
+import SpendingBreakdown from "./SpendingBreakdown";
 import { requestError } from './requestError';
 import BudgetCategoryOrder from './BudgetCategoryOrder';
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -12,7 +13,7 @@ import { getPlanCycle, getBudgetCycle as getCycle } from "./budgetCycle";
 import BudgetPlanEditor from "./BudgetPlanEditor";
 import BudgetSpendingCategories from "./BudgetSpendingCategories";
 import BudgetRefreshButton from "./BudgetRefreshButton";
-import { spendingInCycle, type BudgetSpendingEntry as SpendingEntry } from "./budgetSpendingData";
+import { groupSpending, spendingInCycle, type BudgetSpendingEntry as SpendingEntry } from "./budgetSpendingData";
 import { allocationError, planStartError, scaleTargets, type PlanEditorState } from "./budgetEditorState";
 import "./Budgets.css";
 
@@ -201,43 +202,6 @@ const styles = `
   }
   .budget-plan-transactions small { display: block; color: var(--budget-muted); }
 
-  .budget-plan-donut {
-    display: grid;
-    place-items: center;
-    width: 152px;
-    max-width: 100%;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    margin: 20px auto;
-  }
-
-  .budget-plan-donut strong {
-    display: grid;
-    place-items: center;
-    width: 76%;
-    aspect-ratio: 1;
-    border-radius: inherit;
-    background: var(--budget-surface);
-  }
-
-  .budget-plan-legend {
-    display: grid;
-    gap: 10px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    font-size: 14px;
-  }
-
-  .budget-plan-legend li {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .budget-plan-swatch { width: 10px; height: 10px; border-radius: 2px; }
-
   .budget-plan-footer {
     position: sticky;
     bottom: 12px;
@@ -268,48 +232,6 @@ function PercentBar({ spent, limit }: { spent: number; limit: number }) {
     <div className="budget-progress" aria-hidden="true">
       <div className={className} style={{ width: `${Math.min(percent, 100)}%` }} />
     </div>
-  );
-}
-
-function SpendingChart({ entries }: { entries: SpendingEntry[] }) {
-  const total = totalSpent(entries);
-  const groups = Array.from(new Set(entries.map(entry => entry.name)), (name, index) => ({
-    id: name, name, amount: totalSpent(entries.filter(entry => entry.name === name)),
-    color: ['#61d98f', '#37b84c', '#849b90', '#71b8ce', '#dba868', '#a2a4df'][index % 6],
-  }));
-  const positiveTotal = groups.reduce((sum, group) => sum + Math.max(0, group.amount), 0);
-  const { stops } = groups.filter(group => group.amount > 0).reduce((chart, { amount, color }) => {
-    const cumulative = chart.cumulative + amount;
-    return {
-      cumulative,
-      stops: [...chart.stops, `${color} ${(chart.cumulative / positiveTotal) * 100}% ${(cumulative / positiveTotal) * 100}%`],
-    };
-  }, { cumulative: 0, stops: [] as string[] });
-
-  return (
-    <section className="budget-panel">
-      <h3>Spending breakdown</h3>
-      {total > 0 ? (
-        <>
-          <div
-            className="budget-plan-donut"
-            style={{ background: `conic-gradient(${stops.join(", ")})` }}
-            aria-hidden="true"
-          >
-            <strong>{money(total)}</strong>
-          </div>
-        </>
-      ) : (
-        <p className="budget-plan-note">{total < 0 ? `${money(-total)} in net refunds this cycle.` : 'No net spending this cycle.'}</p>
-      )}
-      {groups.some(group => group.amount < 0) && total > 0 && <p className="budget-plan-note">The chart shows categories with net spending. Refunds are included in the totals below.</p>}
-      {groups.length > 0 && <ul className="budget-plan-legend">
-        {groups.map(({ id, name, amount, color }) => <li key={id}>
-          <span className="budget-plan-swatch" style={{ background: color }} aria-hidden="true" />
-          <span>{name}</span><span>{money(amount)}</span>
-        </li>)}
-      </ul>}
-    </section>
   );
 }
 
@@ -567,7 +489,10 @@ export default function Budgets({ userId, savedBudget, savedAccounts, canDownloa
               }} />} /></div>
 
             <div className="budget-plan-stack">
-              <SpendingChart entries={entries} />
+              <section className="budget-panel">
+                <h3>Spending breakdown</h3>
+                <SpendingBreakdown groups={groupSpending(entries)} />
+              </section>
 
               {report}
             </div>

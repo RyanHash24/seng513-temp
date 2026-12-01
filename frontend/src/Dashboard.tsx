@@ -1,3 +1,4 @@
+import SpendingBreakdown from "./SpendingBreakdown";
 import calendarIcon from "./assets/overview/calendar.svg";
 import activityIcon from "./assets/navigation/activity.svg";
 import budgetIcon from "./assets/navigation/budget.svg";
@@ -27,19 +28,6 @@ const categoryIcons: Record<string, string> = {
   'home & bills': homeIcon, 'food & drink': foodIcon, groceries: foodIcon,
   transportation: transportIcon, shopping: shoppingIcon, subscriptions: subscriptionsIcon,
 };
-// Light and dark variants share a hue so the legend reads the same in either theme.
-const chartColors = [
-  "light-dark(#147549, #61d98f)", // Mint
-  "light-dark(#2165ae, #70aaff)", // Blue
-  "light-dark(#a34c08, #ffab59)", // Orange
-  "light-dark(#7549ac, #bd96f5)", // Violet
-  "light-dark(#bd3542, #ff7d81)", // Coral
-  "light-dark(#007a83, #4ed3d9)", // Cyan
-  "light-dark(#886900, #f1d254)", // Gold
-  "light-dark(#ac387e, #ee92ce)", // Pink
-  "light-dark(#5b7722, #b1ce60)", // Olive
-  "light-dark(#617182, #a8b9c9)", // Slate
-];
 const dayMilliseconds = 86_400_000;
 
 function parseDay(day: string) {
@@ -86,22 +74,8 @@ export default function Dashboard({
   const percentage = data.period.allocated > 0
     ? (data.period.spent / data.period.allocated) * 100 : data.period.spent > 0 ? 100 : 0;
   const progress = Math.max(0, Math.min(100, percentage));
-  const positiveSpending = data.spending.filter(item => item.amount > 0);
-  // Assign by name so a change in spending rank doesn't swap the category colors.
-  const categoryColors = new Map(positiveSpending.map(item => item.category).sort().map((name, index) => {
-    const hue = ((index - chartColors.length) * 137.508 + 24) % 360;
-    const color = chartColors[index] ?? `light-dark(oklch(49% 0.13 ${hue}), oklch(78% 0.13 ${hue}))`;
-    return [name, color];
-  }));
-  const spending = positiveSpending.map(item => ({ ...item, color: categoryColors.get(item.category)! }));
+  const spending = data.spending.filter(item => item.amount > 0);
   const credits = data.spending.filter(item => item.amount < 0);
-  const chartTotal = spending.reduce((total, item) => total + item.amount, 0);
-  const chart = spending.reduce((result, item, index) => {
-    const angle = index === spending.length - 1 ? 360 : result.angle + item.amount / chartTotal * 360;
-    return { angle, stops: [...result.stops, `${item.color} ${result.angle}deg ${angle}deg`] };
-  }, { angle: 0, stops: [] as string[] });
-  const chartBackground = chart.stops.length
-    ? `conic-gradient(${chart.stops.join(", ")})` : "var(--overview-border)";
   const elapsedMinutes = data.updatedAt
     ? Math.max(0, Math.floor((now.getTime() - new Date(data.updatedAt).getTime()) / 60_000)) : null;
   const updatedLabel = elapsedMinutes === null ? null : elapsedMinutes === 0
@@ -200,15 +174,7 @@ export default function Dashboard({
         <div className="fc-overview-column fc-overview-side-column">
           <section className="fc-overview-card fc-overview-spending" aria-labelledby="overview-spending-title">
             <h2 id="overview-spending-title">Spending breakdown</h2>
-            <div className="fc-overview-donut" style={{ background: chartBackground }} role="img" aria-label={`Spending by category: ${spending.map(item => `${item.category} ${summaryMoney(item.amount)}`).join(", ") || "No spending"}`}>
-              <div className="fc-overview-donut-center" aria-hidden="true"><strong>{summaryMoney(data.period.spent)}</strong><span>spent this cycle</span></div>
-            </div>
-            {spending.length ? <ul className="fc-overview-legend">
-              {spending.map(item => <li key={item.category} className="fc-overview-legend-row"><span><span className="fc-overview-swatch" style={{ backgroundColor: item.color }} aria-hidden="true" />{item.category}</span><span>{summaryMoney(item.amount)}</span></li>)}
-            </ul> : !credits.length && <p className="fc-overview-empty">No spending this cycle.</p>}
-            {credits.map(item => <p key={item.category} className="fc-overview-legend-row">
-              <span>{item.category} · Net refunds</span><span>{summaryMoney(-item.amount)}</span>
-            </p>)}
+            <SpendingBreakdown groups={data.spending.map(item => ({ name: item.category, amount: Math.round(item.amount * 100) }))} />
           </section>
 
           <section className="fc-overview-card fc-overview-monthly-plan" aria-labelledby="overview-plan-title">

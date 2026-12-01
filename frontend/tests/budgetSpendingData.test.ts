@@ -49,3 +49,19 @@ test('the breakdown keeps refunds and unplanned spending while excluding other c
   ]);
   assert.deepEqual(result.rows[0].transactions.map(entry => entry.id), ['b', 'a']);
 });
+
+test('Other spending appears for unrecognized subcategories without inserting empty fallback rows', () => {
+  const category = { id: 1, name: 'Shopping', allocation: 50000, targets: [{ name: 'Clothing & shoes', cents: 50000 }] };
+  const common = { accountId: 'card', name: 'Shopping', merchant: 'Merchant', color: '#61d98f', date: '2026-11-29' };
+  const recognized = { ...common, id: 'known', subcategory: 'Electronics', amount: 5000 };
+  const unknown = { ...common, id: 'unknown', subcategory: '', amount: 1000 };
+  const refund = { ...common, id: 'refund', subcategory: '', amount: -1000 };
+  assert.deepEqual(categorySpending(category, []).rows.map(row => row.name), ['Clothing & shoes']);
+  assert.deepEqual(categorySpending(category, [recognized]).rows.map(row => row.name), ['Clothing & shoes', 'Electronics']);
+  const result = categorySpending(category, [recognized, unknown, refund]);
+  const fallback = result.rows.find(row => row.name === 'Other spending');
+  assert.equal(fallback?.allocated, null);
+  assert.equal(fallback?.spent, 0);
+  assert.equal(fallback?.transactions.length, 2);
+  assert.equal(result.spent, 5000);
+});

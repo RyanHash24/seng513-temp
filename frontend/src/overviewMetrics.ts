@@ -2,7 +2,7 @@ import type { ActivityTransaction } from './activityData';
 import type { LinkedAccount } from './plaid';
 import type { BudgetPlan } from './budgetState';
 import { getPlanCycle } from './budgetCycle.ts';
-import { spendingInCycle, type BudgetSpendingEntry } from './budgetSpendingData.ts';
+import { groupSpending, spendingInCycle, type BudgetSpendingEntry } from './budgetSpendingData.ts';
 
 // Compose the same account selection and cycle rules used by Budget.
 export function overviewBudgetContext(plan: BudgetPlan | null, accounts: LinkedAccount[], today: string) {
@@ -24,13 +24,11 @@ export function overviewBudgetSummary(plan: BudgetPlan, accounts: LinkedAccount[
   const included = spendingInCycle(entries, context.availableIds, cycle.firstDay.toISOString().slice(0, 10),
     cycle.nextStart.toISOString().slice(0, 10), today, cycle.scheduled);
   const spent = included.reduce((sum, entry) => sum + entry.amount, 0);
-  const groups = new Map<string, number>();
-  for (const entry of included) groups.set(entry.name, (groups.get(entry.name) ?? 0) + entry.amount);
   return {
     spent,
     remaining: plan.budget - spent,
     progress: Math.max(0, Math.min(100, spent / plan.budget * 100)),
-    categories: [...groups].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name)),
+    categories: groupSpending(included),
   };
 }
 
